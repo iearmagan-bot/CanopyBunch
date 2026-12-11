@@ -873,7 +873,6 @@ class OrmanOyunuPainter extends CustomPainter {
     final tepeY = size.height * 0.14;
     final govdeAltY = size.height * 0.90;
 
-    // 1. Muz ağacı yalancı gövdesi (üst üste binen boğumlu/katmanlı yaprak kılıfları)
     const int katmanSayisi = 6;
     final double govdeYukseklik = govdeAltY - tepeY;
     final double katmanYukseklik = govdeYukseklik / katmanSayisi;
@@ -901,7 +900,6 @@ class OrmanOyunuPainter extends CustomPainter {
           ..strokeWidth = 1.4,
       );
 
-      // Dikey lif çizgileri
       canvas.drawLine(
         Offset(cx - yarimGenislik * 0.35, y1 + 3),
         Offset(cx - yarimGenislik * 0.35, y2 - 3),
@@ -918,7 +916,6 @@ class OrmanOyunuPainter extends CustomPainter {
       );
     }
 
-    // 2. Arka plandaki geniş muz yaprakları (kavisli ve uzun)
     void muzYapraciCiz(double aci, double uzunluk, Color renk) {
       canvas.save();
       canvas.translate(cx, tepeY);
@@ -946,7 +943,6 @@ class OrmanOyunuPainter extends CustomPainter {
     muzYapraciCiz(-0.28, 58, const Color(0xFF40916C));
     muzYapraciCiz(-pi + 0.28, 58, const Color(0xFF40916C));
 
-    // 3. Maymun (gerçeğe yakın oranlar ve yüz detayları)
     if (maymunCikti) {
       final maymunY = tepeY + 42;
       final kurkKoyu = Paint()..color = const Color(0xFF4E342E);
@@ -954,25 +950,21 @@ class OrmanOyunuPainter extends CustomPainter {
       final tenRengi = Paint()..color = const Color(0xFFD7A87E);
       final tenKoyu = Paint()..color = const Color(0xFFB6835A);
 
-      // Kulaklar (dış + iç kıvrım)
       for (final yon in [-1.0, 1.0]) {
         final kulakMerkez = Offset(cx + yon * 23, maymunY - 2);
         canvas.drawCircle(kulakMerkez, 10.5, kurkKoyu);
         canvas.drawCircle(kulakMerkez, 6.8, tenRengi);
       }
 
-      // Kafa ve hafif yanak/çene konturu
       canvas.drawOval(
         Rect.fromCenter(center: Offset(cx, maymunY), width: 42, height: 38),
         kurkAcik,
       );
-      // Tepe tüy tutamı
       canvas.drawOval(
         Rect.fromCenter(center: Offset(cx, maymunY - 17), width: 16, height: 8),
         kurkKoyu,
       );
 
-      // Yüz maskesi (göz çevresi + burun/ağız bölgesi)
       canvas.drawOval(
         Rect.fromCenter(
             center: Offset(cx - 6.5, maymunY - 1), width: 13, height: 12),
@@ -989,7 +981,6 @@ class OrmanOyunuPainter extends CustomPainter {
         tenRengi,
       );
 
-      // Kaşlar ve gözler
       final gozPaint = Paint()..color = const Color(0xFF1A120B);
       final parlaklikPaint = Paint()..color = Colors.white;
       for (final yon in [-1.0, 1.0]) {
@@ -1008,11 +999,9 @@ class OrmanOyunuPainter extends CustomPainter {
         canvas.drawCircle(Offset(gx + 1.0, gy - 1.0), 1.1, parlaklikPaint);
       }
 
-      // Burun delikleri
       canvas.drawCircle(Offset(cx - 2.6, maymunY + 4.2), 1.4, tenKoyu);
       canvas.drawCircle(Offset(cx + 2.6, maymunY + 4.2), 1.4, tenKoyu);
 
-      // Ağız çizgisi
       canvas.drawArc(
         Rect.fromCenter(center: Offset(cx, maymunY + 8.5), width: 12, height: 7),
         0.2,
@@ -1025,7 +1014,6 @@ class OrmanOyunuPainter extends CustomPainter {
       );
     }
 
-    // 4. Ön plandaki sarkan muz ağacı yaprakları
     muzYapraciCiz(0.42, 54, const Color(0xFF52B788));
     muzYapraciCiz(pi - 0.42, 54, const Color(0xFF52B788));
     muzYapraciCiz(0.15, 44, const Color(0xFF74C69D));
@@ -1036,7 +1024,6 @@ class OrmanOyunuPainter extends CustomPainter {
     canvas.save();
     canvas.translate(muz.x * size.width, muz.y * size.height);
     canvas.rotate(muz.aci);
-    // Muzları bir tık büyüt (1.35x)
     canvas.scale(1.35);
 
     final path = Path()
@@ -1070,14 +1057,12 @@ class OrmanOyunuPainter extends CustomPainter {
 
   void _sepetliKarakteriCiz(Canvas canvas, Size size, double cx) {
     final zeminY = size.height * 0.91;
-    // Karakteri %40 daha büyük çiz (1.4x)
     const double olcek = 1.4;
 
     canvas.save();
     canvas.translate(cx, zeminY);
     canvas.scale(olcek);
 
-    // Bacaklar
     final pantolonPaint = Paint()..color = const Color(0xFF264653);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -1094,21 +1079,18 @@ class OrmanOyunuPainter extends CustomPainter {
       pantolonPaint,
     );
 
-    // Gövde (tişört)
     final govdePaint = Paint()..color = const Color(0xFF1D3557);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromCenter(center: Offset(0, -34), width: 34, height: 32),
+        const Rect.fromLTWH(-17, -50, 34, 32),
         const Radius.circular(10),
       ),
       govdePaint,
     );
 
-    // Baş
     final tenPaint = Paint()..color = const Color(0xFFF1C27D);
     canvas.drawCircle(const Offset(0, -63), 16, tenPaint);
 
-    // Gözler ve gülümseme
     canvas.drawCircle(
         const Offset(-5, -64), 2.2, Paint()..color = Colors.black);
     canvas.drawCircle(
@@ -1124,7 +1106,6 @@ class OrmanOyunuPainter extends CustomPainter {
         ..strokeWidth = 1.5,
     );
 
-    // Kafanın üzerindeki ÖRGÜLÜ sepet
     const double sepetGenislik = 58;
     const double sepetYukseklik = 24;
     const double sepetAltY = -79;
@@ -1137,10 +1118,8 @@ class OrmanOyunuPainter extends CustomPainter {
       ..lineTo(-sepetGenislik * 0.54, sepetAltY)
       ..close();
 
-    // Sepet gövdesi + iç koyu dolgu
     canvas.drawPath(sepetPath, Paint()..color = const Color(0xFFD49A6A));
 
-    // Örgü çizgilerini sepet sınırları içinde kırp
     canvas.save();
     canvas.clipPath(sepetPath);
 
@@ -1153,7 +1132,6 @@ class OrmanOyunuPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
 
-    // Yatay örgü sıraları
     for (double y = sepetUstY + 4; y < sepetAltY; y += 5.5) {
       canvas.drawLine(
         Offset(-sepetGenislik * 0.6, y),
@@ -1162,7 +1140,6 @@ class OrmanOyunuPainter extends CustomPainter {
       );
     }
 
-    // Çapraz hasır örgü çizgileri (sağa ve sola eğimli)
     for (double offset = -45; offset <= 45; offset += 8.0) {
       canvas.drawLine(
         Offset(offset, sepetUstY),
@@ -1176,7 +1153,6 @@ class OrmanOyunuPainter extends CustomPainter {
       );
     }
 
-    // Sepet içi üst gölge bandı
     canvas.drawRect(
       Rect.fromLTWH(
           -sepetGenislik * 0.6, sepetUstY, sepetGenislik * 1.2, 5.0),
@@ -1185,7 +1161,6 @@ class OrmanOyunuPainter extends CustomPainter {
 
     canvas.restore();
 
-    // Sepet dış çerçevesi ve kalın örülü ağız kenarı
     canvas.drawPath(
       sepetPath,
       Paint()
