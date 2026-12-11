@@ -25,6 +25,25 @@ jobs:
           flutter-version: '3.24.5'
           channel: 'stable'
 
+      - name: Restore Android platform files if missing
+        run: |
+          if [ ! -f "android/build.gradle" ] && [ ! -f "android/build.gradle.kts" ]; then
+            flutter create --org com.canopybunch --project-name canopy_bunch .
+          fi
+
+      - name: Set Android app label to CanopyBunch
+        run: |
+          if [ -f "android/app/src/main/AndroidManifest.xml" ]; then
+            python3 -c '
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          text = p.read_text(encoding="utf-8")
+          import re
+          text = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"CanopyBunch\"", text, count=1)
+          p.write_text(text, encoding="utf-8")
+          '
+          fi
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -34,5 +53,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: muz-yakalama-release-apk
+          name: canopy-bunch-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
