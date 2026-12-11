@@ -262,8 +262,8 @@ class _OyunEkraniState extends State<OyunEkrani> with TickerProviderStateMixin {
       firlatmaSayaci = _firlatmaAraligi * (0.8 + _rnd.nextDouble() * 0.45);
     }
 
-    const double sepetY = 0.84;
-    const double sepetYariGenislik = 0.105;
+    const double sepetY = 0.82;
+    const double sepetYariGenislik = 0.135;
     const double zeminY = 0.91;
 
     final List<UcanMuz> kalacakMuzlar = [];
@@ -274,7 +274,7 @@ class _OyunEkraniState extends State<OyunEkrani> with TickerProviderStateMixin {
       muz.y += muz.vy * dt;
       muz.aci += muz.donusHizi * dt;
 
-      final dikeyYakin = (muz.y - sepetY).abs() < 0.045;
+      final dikeyYakin = (muz.y - sepetY).abs() < 0.052;
       final yatayYakin = (muz.x - oyuncuX).abs() <= sepetYariGenislik;
 
       if (dikeyYakin && yatayYakin && muz.vy > 0) {
@@ -326,7 +326,7 @@ class _OyunEkraniState extends State<OyunEkrani> with TickerProviderStateMixin {
         id: ++_muzIdSayaci,
         agacIndex: secilenAgac,
         x: baslangicX,
-        y: 0.22,
+        y: 0.24,
         vx: (hedefeEgilim + rastgeleSapma).clamp(-0.22, 0.22),
         vy: (0.34 + _rnd.nextDouble() * 0.12) * _zorlukCarpani,
         aci: _rnd.nextDouble() * pi * 2,
@@ -389,7 +389,7 @@ class _OyunEkraniState extends State<OyunEkrani> with TickerProviderStateMixin {
   void _hareketEttir(double localX, double genislik) {
     if (oyunBitti || reklamGosteriliyor || genislik <= 0) return;
     setState(() {
-      oyuncuX = (localX / genislik).clamp(0.12, 0.88);
+      oyuncuX = (localX / genislik).clamp(0.14, 0.86);
     });
   }
 
@@ -817,7 +817,7 @@ class OrmanOyunuPainter extends CustomPainter {
 
     for (int i = 0; i < agacSayisi; i++) {
       final cx = agacMerkezXFn(i) * size.width;
-      _agacVeMaymunCiz(canvas, size, cx, i == aktifMaymunAgac);
+      _muzAgaciVeMaymunCiz(canvas, size, cx, i == aktifMaymunAgac);
     }
 
     _sepetliKarakteriCiz(canvas, size, oyuncuX * size.width);
@@ -868,51 +868,176 @@ class OrmanOyunuPainter extends CustomPainter {
     );
   }
 
-  void _agacVeMaymunCiz(
+  void _muzAgaciVeMaymunCiz(
       Canvas canvas, Size size, double cx, bool maymunCikti) {
-    final tepeY = size.height * 0.13;
+    final tepeY = size.height * 0.14;
+    final govdeAltY = size.height * 0.90;
 
-    if (maymunCikti) {
-      final maymunY = tepeY + 38;
-      final govdePaint = Paint()..color = const Color(0xFF6F4E37);
-      final yuzPaint = Paint()..color = const Color(0xFFD7A86E);
+    // 1. Muz ağacı yalancı gövdesi (üst üste binen boğumlu/katmanlı yaprak kılıfları)
+    const int katmanSayisi = 6;
+    final double govdeYukseklik = govdeAltY - tepeY;
+    final double katmanYukseklik = govdeYukseklik / katmanSayisi;
 
-      canvas.drawCircle(Offset(cx - 20, maymunY - 2), 9, govdePaint);
-      canvas.drawCircle(Offset(cx + 20, maymunY - 2), 9, govdePaint);
-      canvas.drawCircle(Offset(cx, maymunY), 20, govdePaint);
-      canvas.drawCircle(Offset(cx, maymunY + 4), 13, yuzPaint);
+    for (int k = 0; k < katmanSayisi; k++) {
+      final y1 = tepeY + k * katmanYukseklik;
+      final y2 = y1 + katmanYukseklik * 1.12;
+      final oran = k / katmanSayisi;
+      final yarimGenislik = 13.0 + oran * 6.0;
 
-      final gozPaint = Paint()..color = Colors.black;
-      canvas.drawCircle(Offset(cx - 5, maymunY + 1), 2.5, gozPaint);
-      canvas.drawCircle(Offset(cx + 5, maymunY + 1), 2.5, gozPaint);
+      final govdeRenk = k.isEven
+          ? const Color(0xFF6B8E23)
+          : const Color(0xFF556B2F);
+      final katmanRect = RRect.fromRectAndRadius(
+        Rect.fromLTRB(cx - yarimGenislik, y1, cx + yarimGenislik, y2),
+        const Radius.circular(6),
+      );
 
-      final agizPaint = Paint()
-        ..color = Colors.black
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2;
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(cx, maymunY + 6), radius: 5),
-        0.15,
-        pi - 0.3,
-        false,
-        agizPaint,
+      canvas.drawRRect(katmanRect, Paint()..color = govdeRenk);
+      canvas.drawRRect(
+        katmanRect,
+        Paint()
+          ..color = const Color(0xFF2F4518)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
+      );
+
+      // Dikey lif çizgileri
+      canvas.drawLine(
+        Offset(cx - yarimGenislik * 0.35, y1 + 3),
+        Offset(cx - yarimGenislik * 0.35, y2 - 3),
+        Paint()
+          ..color = const Color(0xFF8FA84A).withOpacity(0.45)
+          ..strokeWidth = 1.2,
+      );
+      canvas.drawLine(
+        Offset(cx + yarimGenislik * 0.35, y1 + 3),
+        Offset(cx + yarimGenislik * 0.35, y2 - 3),
+        Paint()
+          ..color = const Color(0xFF3A521E).withOpacity(0.55)
+          ..strokeWidth = 1.2,
       );
     }
 
-    final koyuYaprak = Paint()..color = const Color(0xFF1E5631);
-    final acikYaprak = Paint()..color = const Color(0xFF2E7D32);
+    // 2. Arka plandaki geniş muz yaprakları (kavisli ve uzun)
+    void muzYapraciCiz(double aci, double uzunluk, Color renk) {
+      canvas.save();
+      canvas.translate(cx, tepeY);
+      canvas.rotate(aci);
 
-    canvas.drawCircle(Offset(cx - 24, tepeY + 8), 28, koyuYaprak);
-    canvas.drawCircle(Offset(cx + 24, tepeY + 8), 28, koyuYaprak);
-    canvas.drawCircle(Offset(cx, tepeY - 4), 34, acikYaprak);
-    canvas.drawCircle(Offset(cx - 14, tepeY + 14), 22, acikYaprak);
-    canvas.drawCircle(Offset(cx + 14, tepeY + 14), 22, acikYaprak);
+      final yaprakPath = Path()
+        ..moveTo(0, 0)
+        ..quadraticBezierTo(uzunluk * 0.45, -18, uzunluk, 6)
+        ..quadraticBezierTo(uzunluk * 0.48, 12, 0, 2)
+        ..close();
+
+      canvas.drawPath(yaprakPath, Paint()..color = renk);
+      canvas.drawLine(
+        const Offset(0, 1),
+        Offset(uzunluk * 0.95, 5),
+        Paint()
+          ..color = const Color(0xFFA7C957)
+          ..strokeWidth = 1.6,
+      );
+      canvas.restore();
+    }
+
+    muzYapraciCiz(-0.65, 52, const Color(0xFF2D6A4F));
+    muzYapraciCiz(-pi + 0.65, 52, const Color(0xFF2D6A4F));
+    muzYapraciCiz(-0.28, 58, const Color(0xFF40916C));
+    muzYapraciCiz(-pi + 0.28, 58, const Color(0xFF40916C));
+
+    // 3. Maymun (gerçeğe yakın oranlar ve yüz detayları)
+    if (maymunCikti) {
+      final maymunY = tepeY + 42;
+      final kurkKoyu = Paint()..color = const Color(0xFF4E342E);
+      final kurkAcik = Paint()..color = const Color(0xFF6D4C41);
+      final tenRengi = Paint()..color = const Color(0xFFD7A87E);
+      final tenKoyu = Paint()..color = const Color(0xFFB6835A);
+
+      // Kulaklar (dış + iç kıvrım)
+      for (final yon in [-1.0, 1.0]) {
+        final kulakMerkez = Offset(cx + yon * 23, maymunY - 2);
+        canvas.drawCircle(kulakMerkez, 10.5, kurkKoyu);
+        canvas.drawCircle(kulakMerkez, 6.8, tenRengi);
+      }
+
+      // Kafa ve hafif yanak/çene konturu
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(cx, maymunY), width: 42, height: 38),
+        kurkAcik,
+      );
+      // Tepe tüy tutamı
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(cx, maymunY - 17), width: 16, height: 8),
+        kurkKoyu,
+      );
+
+      // Yüz maskesi (göz çevresi + burun/ağız bölgesi)
+      canvas.drawOval(
+        Rect.fromCenter(
+            center: Offset(cx - 6.5, maymunY - 1), width: 13, height: 12),
+        tenRengi,
+      );
+      canvas.drawOval(
+        Rect.fromCenter(
+            center: Offset(cx + 6.5, maymunY - 1), width: 13, height: 12),
+        tenRengi,
+      );
+      canvas.drawOval(
+        Rect.fromCenter(
+            center: Offset(cx, maymunY + 6.5), width: 22, height: 15),
+        tenRengi,
+      );
+
+      // Kaşlar ve gözler
+      final gozPaint = Paint()..color = const Color(0xFF1A120B);
+      final parlaklikPaint = Paint()..color = Colors.white;
+      for (final yon in [-1.0, 1.0]) {
+        final gx = cx + yon * 6.5;
+        final gy = maymunY - 1.5;
+
+        canvas.drawLine(
+          Offset(gx - 4.5, gy - 6.5),
+          Offset(gx + 4.5, gy - 5.5),
+          Paint()
+            ..color = kurkKoyu.color
+            ..strokeWidth = 2.0
+            ..strokeCap = StrokeCap.round,
+        );
+        canvas.drawCircle(Offset(gx, gy), 3.3, gozPaint);
+        canvas.drawCircle(Offset(gx + 1.0, gy - 1.0), 1.1, parlaklikPaint);
+      }
+
+      // Burun delikleri
+      canvas.drawCircle(Offset(cx - 2.6, maymunY + 4.2), 1.4, tenKoyu);
+      canvas.drawCircle(Offset(cx + 2.6, maymunY + 4.2), 1.4, tenKoyu);
+
+      // Ağız çizgisi
+      canvas.drawArc(
+        Rect.fromCenter(center: Offset(cx, maymunY + 8.5), width: 12, height: 7),
+        0.2,
+        pi - 0.4,
+        false,
+        Paint()
+          ..color = const Color(0xFF3E2723)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8,
+      );
+    }
+
+    // 4. Ön plandaki sarkan muz ağacı yaprakları
+    muzYapraciCiz(0.42, 54, const Color(0xFF52B788));
+    muzYapraciCiz(pi - 0.42, 54, const Color(0xFF52B788));
+    muzYapraciCiz(0.15, 44, const Color(0xFF74C69D));
+    muzYapraciCiz(pi - 0.15, 44, const Color(0xFF74C69D));
   }
 
   void _muzuCiz(Canvas canvas, Size size, UcanMuz muz) {
     canvas.save();
     canvas.translate(muz.x * size.width, muz.y * size.height);
     canvas.rotate(muz.aci);
+    // Muzları bir tık büyüt (1.35x)
+    canvas.scale(1.35);
 
     final path = Path()
       ..moveTo(-14, -6)
@@ -921,52 +1046,146 @@ class OrmanOyunuPainter extends CustomPainter {
       ..close();
 
     final muzPaint = Paint()..color = const Color(0xFFFFD60A);
-    final kenarPaint = Paint()
-      ..color = const Color(0xFF7F4F24)
+    final golgePaint = Paint()
+      ..color = const Color(0xFFE5B800).withOpacity(0.55)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6;
+      ..strokeWidth = 2.0;
+    final kenarPaint = Paint()
+      ..color = const Color(0xFF6F4518)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7;
 
     canvas.drawPath(path, muzPaint);
+    canvas.drawLine(
+      const Offset(-10, -2),
+      const Offset(10, -1),
+      golgePaint,
+    );
     canvas.drawPath(path, kenarPaint);
     canvas.drawCircle(
-        const Offset(-14, -6), 2.5, Paint()..color = const Color(0xFF4A2E1B));
+        const Offset(-14, -6), 2.8, Paint()..color = const Color(0xFF4A2E1B));
 
     canvas.restore();
   }
 
   void _sepetliKarakteriCiz(Canvas canvas, Size size, double cx) {
     final zeminY = size.height * 0.91;
+    // Karakteri %40 daha büyük çiz (1.4x)
+    const double olcek = 1.4;
 
+    canvas.save();
+    canvas.translate(cx, zeminY);
+    canvas.scale(olcek);
+
+    // Bacaklar
+    final pantolonPaint = Paint()..color = const Color(0xFF264653);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(-12, -20, 9, 20),
+        const Radius.circular(3),
+      ),
+      pantolonPaint,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(3, -20, 9, 20),
+        const Radius.circular(3),
+      ),
+      pantolonPaint,
+    );
+
+    // Gövde (tişört)
     final govdePaint = Paint()..color = const Color(0xFF1D3557);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(cx, zeminY - 34), width: 34, height: 34),
+        const Rect.fromCenter(center: Offset(0, -34), width: 34, height: 32),
         const Radius.circular(10),
       ),
       govdePaint,
     );
 
+    // Baş
     final tenPaint = Paint()..color = const Color(0xFFF1C27D);
-    canvas.drawCircle(Offset(cx, zeminY - 64), 16, tenPaint);
+    canvas.drawCircle(const Offset(0, -63), 16, tenPaint);
 
+    // Gözler ve gülümseme
     canvas.drawCircle(
-        Offset(cx - 5, zeminY - 65), 2.2, Paint()..color = Colors.black);
+        const Offset(-5, -64), 2.2, Paint()..color = Colors.black);
     canvas.drawCircle(
-        Offset(cx + 5, zeminY - 65), 2.2, Paint()..color = Colors.black);
+        const Offset(5, -64), 2.2, Paint()..color = Colors.black);
+    canvas.drawArc(
+      const Rect.fromLTWH(-4, -60, 8, 5),
+      0.2,
+      pi - 0.4,
+      false,
+      Paint()
+        ..color = const Color(0xFF6D4C41)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
 
-    const double sepetGenislik = 56;
-    const double sepetYukseklik = 22;
-    final sepetAltY = zeminY - 80;
-    final sepetUstY = sepetAltY - sepetYukseklik;
+    // Kafanın üzerindeki ÖRGÜLÜ sepet
+    const double sepetGenislik = 58;
+    const double sepetYukseklik = 24;
+    const double sepetAltY = -79;
+    const double sepetUstY = sepetAltY - sepetYukseklik;
 
     final sepetPath = Path()
-      ..moveTo(cx - sepetGenislik * 0.42, sepetUstY)
-      ..lineTo(cx + sepetGenislik * 0.42, sepetUstY)
-      ..lineTo(cx + sepetGenislik * 0.52, sepetAltY)
-      ..lineTo(cx - sepetGenislik * 0.52, sepetAltY)
+      ..moveTo(-sepetGenislik * 0.42, sepetUstY)
+      ..lineTo(sepetGenislik * 0.42, sepetUstY)
+      ..lineTo(sepetGenislik * 0.54, sepetAltY)
+      ..lineTo(-sepetGenislik * 0.54, sepetAltY)
       ..close();
 
-    canvas.drawPath(sepetPath, Paint()..color = const Color(0xFFC68B59));
+    // Sepet gövdesi + iç koyu dolgu
+    canvas.drawPath(sepetPath, Paint()..color = const Color(0xFFD49A6A));
+
+    // Örgü çizgilerini sepet sınırları içinde kırp
+    canvas.save();
+    canvas.clipPath(sepetPath);
+
+    final orguKoyu = Paint()
+      ..color = const Color(0xFF7F4F24)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6;
+    final orguAcik = Paint()
+      ..color = const Color(0xFFE6B88A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+
+    // Yatay örgü sıraları
+    for (double y = sepetUstY + 4; y < sepetAltY; y += 5.5) {
+      canvas.drawLine(
+        Offset(-sepetGenislik * 0.6, y),
+        Offset(sepetGenislik * 0.6, y),
+        orguKoyu,
+      );
+    }
+
+    // Çapraz hasır örgü çizgileri (sağa ve sola eğimli)
+    for (double offset = -45; offset <= 45; offset += 8.0) {
+      canvas.drawLine(
+        Offset(offset, sepetUstY),
+        Offset(offset + 14, sepetAltY),
+        orguKoyu,
+      );
+      canvas.drawLine(
+        Offset(offset + 14, sepetUstY),
+        Offset(offset, sepetAltY),
+        orguAcik,
+      );
+    }
+
+    // Sepet içi üst gölge bandı
+    canvas.drawRect(
+      Rect.fromLTWH(
+          -sepetGenislik * 0.6, sepetUstY, sepetGenislik * 1.2, 5.0),
+      Paint()..color = const Color(0xFF4A2E1B).withOpacity(0.45),
+    );
+
+    canvas.restore();
+
+    // Sepet dış çerçevesi ve kalın örülü ağız kenarı
     canvas.drawPath(
       sepetPath,
       Paint()
@@ -975,13 +1194,24 @@ class OrmanOyunuPainter extends CustomPainter {
         ..strokeWidth = 2.2,
     );
 
-    canvas.drawLine(
-      Offset(cx - sepetGenislik * 0.46, sepetUstY),
-      Offset(cx + sepetGenislik * 0.46, sepetUstY),
-      Paint()
-        ..color = const Color(0xFF8D5B4C)
-        ..strokeWidth = 4,
+    final agizKenarRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: const Offset(0, sepetUstY),
+        width: sepetGenislik * 0.94,
+        height: 5.5,
+      ),
+      const Radius.circular(3),
     );
+    canvas.drawRRect(agizKenarRect, Paint()..color = const Color(0xFF9C6644));
+    canvas.drawRRect(
+      agizKenarRect,
+      Paint()
+        ..color = const Color(0xFF5C3A21)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+
+    canvas.restore();
   }
 
   @override
