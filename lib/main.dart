@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -113,21 +112,6 @@ class _CanopyBunchAppState extends State<CanopyBunchApp>
         Locale('en'),
         Locale('tr'),
       ],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      localeResolutionCallback: (deviceLocale, supportedLocales) {
-        if (deviceLocale == null) return const Locale('en');
-        for (final supported in supportedLocales) {
-          if (supported.languageCode.toLowerCase() ==
-              deviceLocale.languageCode.toLowerCase()) {
-            return supported;
-          }
-        }
-        return const Locale('en');
-      },
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
         useMaterial3: true,
