@@ -1,5 +1,5 @@
-name: muz_yakalama_oyunu
-description: Orman temali muz yakalama Android oyunu.
+name: canopy_bunch
+description: Generic jungle banana catching arcade game with automatic device locale support.
 publish_to: 'none'
 version: 1.0.0+1
 
