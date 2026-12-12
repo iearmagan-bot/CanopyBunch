@@ -23,15 +23,14 @@ class OyuncuMetinleri {
   String get missLabel => isTr ? 'ISKA' : 'MISS';
   String get speedLabel => isTr ? 'Hız' : 'Speed';
   String get dragHint =>
-      isTr ? 'Parmağınla sağa/sola kaydır' : 'Slide left or right';
+      isTr ? 'Sağa / sola kaydır' : 'Slide left / right';
   String get plusTen => '+10';
 
   String missToast(int miss, int maxMiss) =>
       isTr ? 'ISKA! ($miss/$maxMiss)' : 'MISS! ($miss/$maxMiss)';
 
   String get settingsTitle => isTr ? 'Ayarlar' : 'Settings';
-  String get soundAndMusic =>
-      isTr ? 'Orman Müziği ve Sesler' : 'Jungle Music & SFX';
+  String get soundToggleLabel => isTr ? 'Ses & Müzik' : 'Sound & Music';
   String get soundOn => isTr ? 'Açık' : 'On';
   String get soundOff => isTr ? 'Kapalı' : 'Off';
   String get closeBtn => isTr ? 'Kapat' : 'Close';
@@ -65,7 +64,6 @@ class OyuncuMetinleri {
       isTr ? 'YENİDEN BAŞLA (${sec}s)' : 'RESTART (${sec}s)';
 }
 
-/// Harici asset dosyasına ihtiyaç duymadan WAV sesleri üreten motor
 class OrmanSesMotoru {
   final AudioPlayer _muzikPlayer = AudioPlayer();
   final AudioPlayer _efektPlayer = AudioPlayer();
@@ -109,6 +107,9 @@ class OrmanSesMotoru {
       await muzigiBaslat();
     } else {
       await muzigiDurdur();
+      try {
+        await _efektPlayer.stop();
+      } catch (_) {}
     }
   }
 
@@ -162,35 +163,32 @@ class OrmanSesMotoru {
     final int dataSize = numSamples * 2;
     final ByteData buffer = ByteData(44 + dataSize);
 
-    // RIFF header
-    buffer.setUint8(0, 0x52); // R
-    buffer.setUint8(1, 0x49); // I
-    buffer.setUint8(2, 0x46); // F
-    buffer.setUint8(3, 0x46); // F
+    buffer.setUint8(0, 0x52);
+    buffer.setUint8(1, 0x49);
+    buffer.setUint8(2, 0x46);
+    buffer.setUint8(3, 0x46);
     buffer.setUint32(4, 36 + dataSize, Endian.little);
-    buffer.setUint8(8, 0x57); // W
-    buffer.setUint8(9, 0x41); // A
-    buffer.setUint8(10, 0x56); // V
-    buffer.setUint8(11, 0x45); // E
+    buffer.setUint8(8, 0x57);
+    buffer.setUint8(9, 0x41);
+    buffer.setUint8(10, 0x56);
+    buffer.setUint8(11, 0x45);
 
-    // fmt chunk
-    buffer.setUint8(12, 0x66); // f
-    buffer.setUint8(13, 0x6D); // m
-    buffer.setUint8(14, 0x74); // t
-    buffer.setUint8(15, 0x20); // ' '
+    buffer.setUint8(12, 0x66);
+    buffer.setUint8(13, 0x6D);
+    buffer.setUint8(14, 0x74);
+    buffer.setUint8(15, 0x20);
     buffer.setUint32(16, 16, Endian.little);
-    buffer.setUint16(20, 1, Endian.little); // PCM
-    buffer.setUint16(22, 1, Endian.little); // Mono
+    buffer.setUint16(20, 1, Endian.little);
+    buffer.setUint16(22, 1, Endian.little);
     buffer.setUint32(24, sampleRate, Endian.little);
     buffer.setUint32(28, sampleRate * 2, Endian.little);
     buffer.setUint16(32, 2, Endian.little);
     buffer.setUint16(34, 16, Endian.little);
 
-    // data chunk
-    buffer.setUint8(36, 0x64); // d
-    buffer.setUint8(37, 0x61); // a
-    buffer.setUint8(38, 0x74); // t
-    buffer.setUint8(39, 0x61); // a
+    buffer.setUint8(36, 0x64);
+    buffer.setUint8(37, 0x61);
+    buffer.setUint8(38, 0x74);
+    buffer.setUint8(39, 0x61);
     buffer.setUint32(40, dataSize, Endian.little);
 
     int offset = 44;
@@ -204,7 +202,6 @@ class OrmanSesMotoru {
     return buffer.buffer.asUint8List();
   }
 
-  /// Hafif eğlenceli, tempolu orman ritmi ve bas/melodi döngüsü (4 saniye)
   Uint8List _ormanMuzikDongusuOlustur() {
     const int sr = 22050;
     const double sureSn = 4.0;
@@ -212,7 +209,6 @@ class OrmanSesMotoru {
     final Random r = Random(42);
     final List<double> out = List<double>.filled(toplam, 0.0);
 
-    // 16 vuruşluk (0.25sn adım) enerjik pentatonik/majör orman ritmi
     const List<double> basNotalar = [
       130.81, 130.81, 164.81, 196.00,
       146.83, 146.83, 174.61, 220.00,
@@ -231,20 +227,15 @@ class OrmanSesMotoru {
       final int adim = ((t / 0.25).floor()) % basNotalar.length;
       final double adimIci = (t % 0.25) / 0.25;
 
-      // Yumuşak orman rüzgarı / yaprak hışırtısı
       final double ruzgar = (r.nextDouble() * 2.0 - 1.0) * 0.035;
-
-      // Bas vuruşu
       final double basZarf = exp(-adimIci * 6.5);
       final double bas =
           sin(2 * pi * basNotalar[adim] * t) * 0.22 * basZarf;
 
-      // Hafif perküsyon tıklaması her 2 adımda
       final double perk = (adim % 2 == 0)
           ? (r.nextDouble() * 2.0 - 1.0) * 0.08 * exp(-adimIci * 22.0)
           : 0.0;
 
-      // Eğlenceli melodi
       double melodi = 0.0;
       final double mFrek = melodiNotalar[adim];
       if (mFrek > 0) {
@@ -261,7 +252,6 @@ class OrmanSesMotoru {
     return _wavPaketle(out, sampleRate: sr);
   }
 
-  /// Maymun "ooh-aah" benzeri kısa vokal sesi
   Uint8List _maymunSesiOlustur() {
     const int sr = 22050;
     const double sureSn = 0.34;
@@ -271,7 +261,6 @@ class OrmanSesMotoru {
     for (int i = 0; i < toplam; i++) {
       final double t = i / sr;
       final double p = t / sureSn;
-      // İki kısa hece: yukarı çıkıp aşağı inen maymun çığlığı
       final double hece1 = p < 0.45 ? sin((p / 0.45) * pi) : 0.0;
       final double hece2 =
           (p >= 0.45 && p <= 1.0) ? sin(((p - 0.45) / 0.55) * pi) : 0.0;
@@ -288,7 +277,6 @@ class OrmanSesMotoru {
     return _wavPaketle(out, sampleRate: sr);
   }
 
-  /// Muz sepete girince mutlu yükselen ses
   Uint8List _yakalamaSesiOlustur() {
     const int sr = 22050;
     const double sureSn = 0.18;
@@ -306,7 +294,6 @@ class OrmanSesMotoru {
     return _wavPaketle(out, sampleRate: sr);
   }
 
-  /// Muz yere düşünce (ıska) kısa tok ses
   Uint8List _iskaSesiOlustur() {
     const int sr = 22050;
     const double sureSn = 0.22;
@@ -500,24 +487,23 @@ class _OyunEkraniState extends State<OyunEkrani>
     final kayitliSes = prefs.getBool(sesAyariKey) ?? true;
     final kayitliRekor = prefs.getInt(rekorKey) ?? 0;
 
-    await _sesMotoru.hazirla(kayitliSes);
-
     if (!mounted) return;
     setState(() {
       rekor = kayitliRekor;
       sesAcik = kayitliSes;
     });
+
+    await _sesMotoru.hazirla(kayitliSes);
   }
 
   Future<void> _sesAyariniDegistir(bool yeniDurum) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(sesAyariKey, yeniDurum);
-    await _sesMotoru.sesDurumunuAyarla(yeniDurum);
-
-    if (!mounted) return;
     setState(() {
       sesAcik = yeniDurum;
     });
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(sesAyariKey, yeniDurum);
+    await _sesMotoru.sesDurumunuAyarla(yeniDurum);
   }
 
   Future<void> _rekoruKaydet(int yeniRekor) async {
@@ -790,78 +776,102 @@ class _OyunEkraniState extends State<OyunEkrani>
                 SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
+                        horizontal: 10, vertical: 8),
                     child: Column(
                       children: [
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _BilgiRozeti(
-                              baslik: t.bestLabel,
-                              deger: '$rekor',
-                              ikon: Icons.emoji_events,
-                              vurguRengi: Colors.amber,
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 20, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withOpacity(0.55),
-                                borderRadius: BorderRadius.circular(24),
-                                border: Border.all(
-                                    color: Colors.amberAccent, width: 2),
-                              ),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    t.scoreLabel,
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 1.5,
-                                    ),
-                                  ),
-                                  Text(
-                                    '$puan',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w900,
-                                      height: 1.1,
-                                    ),
-                                  ),
-                                ],
+                            Flexible(
+                              flex: 3,
+                              child: _BilgiRozeti(
+                                baslik: t.bestLabel,
+                                deger: '$rekor',
+                                ikon: Icons.emoji_events,
+                                vurguRengi: Colors.amber,
                               ),
                             ),
-                            _BilgiRozeti(
-                              baslik: t.missLabel,
-                              deger: '$iska / $maxIska',
-                              ikon: Icons.close_rounded,
-                              vurguRengi: iska >= 7
-                                  ? Colors.redAccent
-                                  : Colors.orangeAccent,
+                            const SizedBox(width: 6),
+                            Flexible(
+                              flex: 4,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withOpacity(0.58),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                      color: Colors.amberAccent, width: 2),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      t.scoreLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: 1.2,
+                                      ),
+                                    ),
+                                    Text(
+                                      '$puan',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w900,
+                                        height: 1.1,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              flex: 3,
+                              child: _BilgiRozeti(
+                                baslik: t.missLabel,
+                                deger: '$iska/$maxIska',
+                                ikon: Icons.close_rounded,
+                                vurguRengi: iska >= 7
+                                    ? Colors.redAccent
+                                    : Colors.orangeAccent,
+                              ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 8),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withOpacity(0.35),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                '${t.speedLabel}: ${_zorlukCarpani.toStringAsFixed(1)}x  •  ${t.dragHint}',
-                                style: const TextStyle(
-                                    color: Colors.white, fontSize: 11.5),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withOpacity(0.38),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    '${t.speedLabel}: ${_zorlukCarpani.toStringAsFixed(1)}x • ${t.dragHint}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 11),
+                                  ),
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -875,7 +885,7 @@ class _OyunEkraniState extends State<OyunEkrani>
                                           ? _oyunuDevamEttir
                                           : _oyunuDuraklat),
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 6),
                                 _KucukKontrolButonu(
                                   ikon: Icons.settings_rounded,
                                   onTap: _ayarlariAc,
@@ -885,12 +895,14 @@ class _OyunEkraniState extends State<OyunEkrani>
                           ],
                         ),
                         if (aktifMesaj != null) ...[
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
                           Text(
                             aktifMesaj,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: mesajRengi,
-                              fontSize: 22,
+                              fontSize: 21,
                               fontWeight: FontWeight.w900,
                               shadows: const [
                                 Shadow(
@@ -999,8 +1011,8 @@ class _OyunEkraniState extends State<OyunEkrani>
       child: Center(
         child: Container(
           margin: const EdgeInsets.all(24),
-          padding: const EdgeInsets.all(22),
-          constraints: const BoxConstraints(maxWidth: 380),
+          padding: const EdgeInsets.all(20),
+          constraints: const BoxConstraints(maxWidth: 340),
           decoration: BoxDecoration(
             color: const Color(0xFF16241B),
             borderRadius: BorderRadius.circular(24),
@@ -1009,24 +1021,15 @@ class _OyunEkraniState extends State<OyunEkrani>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    t.settingsTitle,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: _ayarlariKapat,
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
-                  ),
-                ],
+              Text(
+                t.settingsTitle,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 21,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 18),
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1038,6 +1041,7 @@ class _OyunEkraniState extends State<OyunEkrani>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           sesAcik
@@ -1046,32 +1050,20 @@ class _OyunEkraniState extends State<OyunEkrani>
                           color: Colors.amberAccent,
                         ),
                         const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              t.soundAndMusic,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                            ),
-                            Text(
-                              sesAcik ? t.soundOn : t.soundOff,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                        Text(
+                          '${t.soundToggleLabel}: ${sesAcik ? t.soundOn : t.soundOff}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
                         ),
                       ],
                     ),
                     Switch(
                       value: sesAcik,
                       activeColor: Colors.amberAccent,
-                      onChanged: _sesAyariniDegistir,
+                      onChanged: (val) => _sesAyariniDegistir(val),
                     ),
                   ],
                 ),
@@ -1321,37 +1313,44 @@ class _BilgiRozeti extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: vurguRengi.withOpacity(0.7), width: 1.5),
+        color: Colors.black.withOpacity(0.52),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: vurguRengi.withOpacity(0.75), width: 1.5),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(ikon, color: vurguRengi, size: 18),
-          const SizedBox(width: 6),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                baslik,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
+          Icon(ikon, color: vurguRengi, size: 16),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  baslik,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-              Text(
-                deger,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
+                Text(
+                  deger,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -1408,19 +1407,15 @@ class OrmanOyunuPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. Orman arka planı ve zemin
     _ormanArkaPlaniniCiz(canvas, size);
 
-    // 2. Muz ağaçları ve maymunlar (arka/orta katman)
     for (int i = 0; i < agacSayisi; i++) {
       final cx = agacMerkezXFn(i) * size.width;
       _muzAgaciVeMaymunCiz(canvas, size, cx, i == aktifMaymunAgac);
     }
 
-    // 3. Sepetli karakter (ön katman)
     _sepetliKarakteriCiz(canvas, size, oyuncuX * size.width);
 
-    // 4. Uçan muzlar (EN ÖN PLAN - ağaç gövdesinin önünde net görünür)
     for (final muz in muzlar) {
       _muzuCiz(canvas, size, muz);
     }
@@ -1547,73 +1542,127 @@ class OrmanOyunuPainter extends CustomPainter {
     muzYapraciCiz(-pi + 0.28, 58, const Color(0xFF40916C));
 
     if (maymunCikti) {
-      final maymunY = tepeY + 42;
-      final kurkKoyu = Paint()..color = const Color(0xFF4E342E);
-      final kurkAcik = Paint()..color = const Color(0xFF6D4C41);
-      final tenRengi = Paint()..color = const Color(0xFFD7A87E);
-      final tenKoyu = Paint()..color = const Color(0xFFB6835A);
+      final maymunY = tepeY + 44;
+      final kurkKoyu = Paint()..color = const Color(0xFF3E2723);
+      final kurkOrta = Paint()..color = const Color(0xFF5D4037);
+      final kurkAcik = Paint()..color = const Color(0xFF795548);
+      final tenRengi = Paint()..color = const Color(0xFFD9A679);
+      final tenGolge = Paint()..color = const Color(0xFFBA8456);
 
-      for (final yon in [-1.0, 1.0]) {
-        final kulakMerkez = Offset(cx + yon * 23, maymunY - 2);
-        canvas.drawCircle(kulakMerkez, 10.5, kurkKoyu);
-        canvas.drawCircle(kulakMerkez, 6.8, tenRengi);
-      }
-
+      // Omuz / üst gövde tüy katmanı
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY), width: 42, height: 38),
-        kurkAcik,
+        Rect.fromCenter(center: Offset(cx, maymunY + 18), width: 44, height: 22),
+        kurkOrta,
       );
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY - 17), width: 16, height: 8),
+        Rect.fromCenter(center: Offset(cx, maymunY + 19), width: 22, height: 15),
+        tenGolge,
+      );
+
+      // Kulaklar (dış kabuk + iç kıvrım gölgesi)
+      for (final yon in [-1.0, 1.0]) {
+        final kulakMerkez = Offset(cx + yon * 24.5, maymunY - 1);
+        canvas.drawCircle(kulakMerkez, 11.5, kurkKoyu);
+        canvas.drawCircle(kulakMerkez, 7.6, tenRengi);
+        canvas.drawArc(
+          Rect.fromCenter(center: kulakMerkez, width: 8, height: 8),
+          0.3,
+          pi * 1.3,
+          false,
+          Paint()
+            ..color = tenGolge.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4,
+        );
+      }
+
+      // Yan yanak tüy tutamları
+      for (final yon in [-1.0, 1.0]) {
+        canvas.drawOval(
+          Rect.fromCenter(
+              center: Offset(cx + yon * 18, maymunY + 3), width: 14, height: 18),
+          kurkAcik,
+        );
+      }
+
+      // Ana kafa ve tepe tüyü
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(cx, maymunY - 1), width: 42, height: 39),
+        kurkOrta,
+      );
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(cx, maymunY - 18), width: 18, height: 9),
         kurkKoyu,
       );
 
+      // Yüz maskesi (göz çukurları + burun + ağız bölgesi)
       canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(cx - 6.5, maymunY - 1), width: 13, height: 12),
+            center: Offset(cx - 7.0, maymunY - 2.5), width: 14, height: 13),
         tenRengi,
       );
       canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(cx + 6.5, maymunY - 1), width: 13, height: 12),
+            center: Offset(cx + 7.0, maymunY - 2.5), width: 14, height: 13),
         tenRengi,
       );
       canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(cx, maymunY + 6.5), width: 22, height: 15),
+            center: Offset(cx, maymunY + 6.5), width: 24, height: 16),
         tenRengi,
       );
 
-      final gozPaint = Paint()..color = const Color(0xFF1A120B);
+      // Kaşlar, gözler ve canlı ışık yansıması
+      final gozPaint = Paint()..color = const Color(0xFF140D09);
       final parlaklikPaint = Paint()..color = Colors.white;
       for (final yon in [-1.0, 1.0]) {
-        final gx = cx + yon * 6.5;
-        final gy = maymunY - 1.5;
+        final gx = cx + yon * 7.0;
+        final gy = maymunY - 2.5;
 
         canvas.drawLine(
-          Offset(gx - 4.5, gy - 6.5),
-          Offset(gx + 4.5, gy - 5.5),
+          Offset(gx - 5.0, gy - 7.5),
+          Offset(gx + 5.0, gy - 6.0),
           Paint()
             ..color = kurkKoyu.color
-            ..strokeWidth = 2.0
+            ..strokeWidth = 2.3
             ..strokeCap = StrokeCap.round,
         );
-        canvas.drawCircle(Offset(gx, gy), 3.3, gozPaint);
-        canvas.drawCircle(Offset(gx + 1.0, gy - 1.0), 1.1, parlaklikPaint);
+        canvas.drawCircle(Offset(gx, gy), 3.6, gozPaint);
+        canvas.drawCircle(Offset(gx + 1.1, gy - 1.1), 1.2, parlaklikPaint);
       }
 
-      canvas.drawCircle(Offset(cx - 2.6, maymunY + 4.2), 1.4, tenKoyu);
-      canvas.drawCircle(Offset(cx + 2.6, maymunY + 4.2), 1.4, tenKoyu);
+      // Burun sırtı ve burun delikleri
+      canvas.drawLine(
+        Offset(cx, maymunY - 1.5),
+        Offset(cx, maymunY + 3.2),
+        Paint()
+          ..color = tenGolge.color
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawCircle(Offset(cx - 3.0, maymunY + 4.5), 1.6, tenGolge);
+      canvas.drawCircle(Offset(cx + 3.0, maymunY + 4.5), 1.6, tenGolge);
 
+      // Ağız ve alt dudak vurgusu
       canvas.drawArc(
-        Rect.fromCenter(center: Offset(cx, maymunY + 8.5), width: 12, height: 7),
-        0.2,
-        pi - 0.4,
+        Rect.fromCenter(center: Offset(cx, maymunY + 8.5), width: 13, height: 7.5),
+        0.18,
+        pi - 0.36,
         false,
         Paint()
           ..color = const Color(0xFF3E2723)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8,
+          ..strokeWidth = 1.9,
+      );
+      canvas.drawArc(
+        Rect.fromCenter(center: Offset(cx, maymunY + 10.5), width: 10, height: 4.5),
+        0.25,
+        pi - 0.5,
+        false,
+        Paint()
+          ..color = tenGolge.color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.3,
       );
     }
 
@@ -1629,7 +1678,6 @@ class OrmanOyunuPainter extends CustomPainter {
     canvas.rotate(muz.aci);
     canvas.scale(1.42);
 
-    // Muzun arka plan gövdelerinden net ayrılması için hafif koyu dış hare
     final haloPath = Path()
       ..moveTo(-14, -6)
       ..quadraticBezierTo(0, 16, 15, -5)
