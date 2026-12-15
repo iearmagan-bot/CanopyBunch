@@ -23,7 +23,6 @@ class OyuncuMetinleri {
   String get bestLabel => isTr ? 'REKOR' : 'BEST';
   String get scoreLabel => isTr ? 'PUAN' : 'SCORE';
   String get missLabel => isTr ? 'ISKA' : 'MISS';
-  String get livesLabel => isTr ? 'HAK' : 'LIVES';
   String get leaderboardBtn => isTr ? 'LEADERBOARD' : 'LEADERBOARD';
   String get rankLabel => isTr ? 'Genel Sıra' : 'Global Rank';
   String get top10Title =>
@@ -459,12 +458,12 @@ class OyunEkrani extends StatefulWidget {
 
 class _OyunEkraniState extends State<OyunEkrani>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  static const int maxIska = 3; // Iskalanma 0/3 üzerinden işler
+  static const int maxIska = 3;
   static const int kademePuanAdimi = 1750;
   static const int agacDegisimPuanAdimi = 1100;
   static const double agacDegisimMinSureSn = 32.0;
-  static const int reklamHakPaketi = 3; // Reklam izlenince +3 hak
-  static const int maxOyundaReklamHakki = 2; // Aynı oyunda en fazla 2 kez
+  static const int reklamHakPaketi = 3;
+  static const int maxOyundaReklamHakki = 2;
   static const int reklamCooldownSaniye = 600;
 
   static const String rekorKey = 'canopy_bunch_best_score_v1';
@@ -891,7 +890,7 @@ class _OyunEkraniState extends State<OyunEkrani>
 
     setState(() {
       buOyundaReklamSayisi += 1;
-      kalanHak += reklamHakPaketi; // Tam +3 hak
+      kalanHak += reklamHakPaketi;
       iska = 0;
       oyunBitti = false;
       aktifCooldownUyari = null;
@@ -1133,12 +1132,7 @@ class _OyunEkraniState extends State<OyunEkrani>
                             const SizedBox(width: 6),
                             Flexible(
                               flex: 3,
-                              child: _BilgiRozeti(
-                                baslik: '${t.missLabel} • ${t.livesLabel}',
-                                deger: '$iska/$maxIska • $kalanHak',
-                                ikon: Icons.favorite_rounded,
-                                vurguRengi: Colors.redAccent,
-                              ),
+                              child: _SadeceKalpRozeti(deger: '$kalanHak'),
                             ),
                           ],
                         ),
@@ -1717,6 +1711,42 @@ class _OyunEkraniState extends State<OyunEkrani>
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SadeceKalpRozeti extends StatelessWidget {
+  final String deger;
+
+  const _SadeceKalpRozeti({required this.deger});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.56),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.redAccent.withOpacity(0.75), width: 1.5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.favorite_rounded, color: Colors.redAccent, size: 18),
+          const SizedBox(width: 6),
+          Text(
+            deger,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ],
       ),
     );
   }
