@@ -3,7 +3,6 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
-import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -11,7 +10,7 @@ void main() {
   runApp(const CanopyBunchApp());
 }
 
-enum NesneTuru { muz, saatBonusu, kristalBonusu }
+enum NesneTuru { muz, coconut, ananas, para100, para200 }
 
 class OyuncuMetinleri {
   final Locale locale;
@@ -28,13 +27,35 @@ class OyuncuMetinleri {
   String get stage3Label => isTr ? '3 Ağaç' : '3 Trees';
   String get stage4Label => isTr ? '4 Ağaç' : '4 Trees';
   String get speedLabel => isTr ? 'Hız' : 'Speed';
-  String get dragHint => isTr ? 'Sağa / sola kaydır' : 'Slide left / right';
-  String get clockBonusToast => isTr ? 'SAAT! HIZ DÜŞTÜ' : 'CLOCK! SPEED DOWN';
-  String get crystalBonusToast => isTr ? '+200 KRİSTAL!' : '+200 CRYSTAL!';
   String get leaderboardBtn => isTr ? 'LEADERBOARD' : 'LEADERBOARD';
   String get rankLabel => isTr ? 'Genel Sıra' : 'Global Rank';
   String get top10Title =>
       isTr ? 'LEADERBOARD - İLK 10' : 'LEADERBOARD - TOP 10';
+
+  String tierName(int tier) {
+    if (isTr) {
+      switch (tier) {
+        case 1:
+          return 'Yavaş';
+        case 2:
+          return 'Orta Hızlı';
+        case 3:
+          return 'Hızlı';
+        default:
+          return 'Süper Hızlı';
+      }
+    }
+    switch (tier) {
+      case 1:
+        return 'Slow';
+      case 2:
+        return 'Medium Fast';
+      case 3:
+        return 'Fast';
+      default:
+        return 'Super Fast';
+    }
+  }
 
   String missToast(int miss, int maxMiss) =>
       isTr ? 'ISKA! ($miss/$maxMiss)' : 'MISS! ($miss/$maxMiss)';
@@ -62,9 +83,6 @@ class OyuncuMetinleri {
   String watchAdForLives(int kalanAdHak) => isTr
       ? 'REKLAM İZLE (+3 HAK • $kalanAdHak/2)'
       : 'WATCH AD (+3 LIVES • $kalanAdHak/2)';
-
-  String get buy100Lives =>
-      isTr ? '100 HAK SATIN AL (\$1.00)' : 'BUY 100 LIVES (\$1.00)';
 
   String adLimitCooldownMsg(String mmss) => isTr
       ? 'Bu oyunda 2 reklam hakkı doldu. Yeni reklam için kalan süre: $mmss'
@@ -470,11 +488,11 @@ class OyunEkrani extends StatefulWidget {
 class _OyunEkraniState extends State<OyunEkrani>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const int maxIska = 10;
-  static const int dortAgacEsikPuan = 180;
+  static const int kademePuanAdimi = 1000;
+  static const int dortAgacEsikPuan = 4000; // 3 ağaçta 4 hız kademesi sonrası
   static const int reklamHakPaketi = 3;
   static const int maxOyundaReklamHakki = 2;
   static const int reklamCooldownSaniye = 600; // 10 dakika
-  static const String urun100HakId = 'canopy_bunch_100_lives';
 
   static const String rekorKey = 'canopy_bunch_best_score_v1';
   static const String sesAyariKey = 'canopy_bunch_sound_enabled_v1';
@@ -483,8 +501,6 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   final Random _rnd = Random();
   final OrmanSesMotoru _sesMotoru = OrmanSesMotoru();
-  final InAppPurchase _iap = InAppPurchase.instance;
-  StreamSubscription<List<PurchaseDetails>>? _iapSub;
 
   late final AnimationController _gameLoopController;
   DateTime? _sonFrameZamani;
@@ -494,10 +510,8 @@ class _OyunEkraniState extends State<OyunEkrani>
   int iska = 0;
   int kalanHak = 1;
 
-  // Etap 1'de 3 ağaç, 180 puan ve üzerinde 4 ağaç; ikinci etapta hız sıfırlanıp yavaşça artar
   bool dortAgacAktif = false;
-  int etapBaslangicPuani = 0;
-  double hizOfseti = 0.0;
+  int oncekiHizKademesi = 1;
 
   bool oyunBitti = false;
   bool oyunDuraklatildi = false;
@@ -509,7 +523,6 @@ class _OyunEkraniState extends State<OyunEkrani>
   bool googleBagli = false;
   String googleOyuncuAdi = 'Google Player';
 
-  // Aynı oyun içinde en fazla 2 kez reklam izleme + 10 dk bekleme sayacı
   int buOyundaReklamSayisi = 0;
   DateTime? reklamCooldownBitisZamani;
   String? aktifCooldownUyari;
@@ -519,7 +532,7 @@ class _OyunEkraniState extends State<OyunEkrani>
   int? aktifMaymunAgac;
   double maymunKalanSure = 0.0;
 
-  double firlatmaSayaci = 0.75;
+  double firlatmaSayaci = 0.85;
   int _nesneIdSayaci = 0;
   final List<DuserNesne> _nesneler = [];
 
@@ -533,18 +546,72 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   int get aktifAgacSayisi => dortAgacAktif ? 4 : 3;
 
+  /// Etap içi 0..3999 arası puan her 1000 puanda bir kademe (1..4) ilerletir
+  int get aktifHizKademesi {
+    final etapPuani = dortAgacAktif ? max(0, puan - dortAgacEsikPuan) : puan;
+    return ((etapPuani ~/ kademePuanAdimi) + 1).clamp(1, 4);
+  }
+
+  /// Çok hızlı artmayan, kademe başına yumuşak düşüş/fırlatma çarpanı
+  double get _zorlukCarpani {
+    final etapPuani = dortAgacAktif ? max(0, puan - dortAgacEsikPuan) : puan;
+    final kademeIciOran =
+        ((etapPuani % kademePuanAdimi) / kademePuanAdimi).clamp(0.0, 1.0);
+    final kademeTaban = 0.85 + (aktifHizKademesi - 1) * 0.24;
+    return (kademeTaban + kademeIciOran * 0.16).clamp(0.85, 1.95);
+  }
+
+  double get _firlatmaAraligi {
+    return (1.65 / _zorlukCarpani).clamp(0.85, 1.95);
+  }
+
+  int _muzPuani(int tier) {
+    switch (tier) {
+      case 1:
+        return 10;
+      case 2:
+        return 12;
+      case 3:
+        return 15;
+      default:
+        return 20;
+    }
+  }
+
+  int _coconutPuani(int tier) {
+    switch (tier) {
+      case 1:
+        return 20;
+      case 2:
+        return 22;
+      case 3:
+        return 25;
+      default:
+        return 30;
+    }
+  }
+
+  int _ananasPuani(int tier) {
+    switch (tier) {
+      case 1:
+        return 30;
+      case 2:
+        return 32;
+      case 3:
+        return 35;
+      default:
+        return 40;
+    }
+  }
+
   bool get _oyunAktifDegil =>
-      oyunBitti ||
-      oyunDuraklatildi ||
-      ayarlarAcik ||
-      liderlikAcik;
+      oyunBitti || oyunDuraklatildi || ayarlarAcik || liderlikAcik;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _kayitliVerileriYukle();
-    _iapBaslat();
 
     _gameLoopController = AnimationController(
       vsync: this,
@@ -568,28 +635,6 @@ class _OyunEkraniState extends State<OyunEkrani>
         }
       }
     });
-  }
-
-  void _iapBaslat() {
-    _iapSub = _iap.purchaseStream.listen((purchases) {
-      for (final p in purchases) {
-        if (p.productID == urun100HakId &&
-            (p.status == PurchaseStatus.purchased ||
-                p.status == PurchaseStatus.restored)) {
-          setState(() {
-            kalanHak += 100;
-            if (oyunBitti && kalanHak > 0) {
-              oyunBitti = false;
-              iska = 0;
-              _sonFrameZamani = DateTime.now();
-            }
-          });
-          if (p.pendingCompletePurchase) {
-            _iap.completePurchase(p);
-          }
-        }
-      }
-    }, onError: (_) {});
   }
 
   Future<void> _kayitliVerileriYukle() async {
@@ -638,32 +683,25 @@ class _OyunEkraniState extends State<OyunEkrani>
     await prefs.setInt(rekorKey, yeniRekor);
   }
 
-  /// Her etapta (3 ağaç ve 4 ağaç) yavaş başlayıp kademeli ve yumuşak hızlanır
-  double get _zorlukCarpani {
-    final etapIciPuan = max(0, puan - etapBaslangicPuani);
-    final temelHiz = (1.0 + (etapIciPuan / 320.0)).clamp(1.0, 2.25);
-    return (temelHiz + hizOfseti).clamp(0.85, 2.35);
-  }
-
-  double get _firlatmaAraligi {
-    return (1.65 / _zorlukCarpani).clamp(0.65, 1.75);
-  }
-
-  int _aktifMuzPuani() {
-    final hiz = _zorlukCarpani;
-    if (hiz < 1.35) return 10; // Yavaş muz
-    if (hiz < 1.75) return 12; // Orta hızlı muz
-    return 15; // En hızlı muz
-  }
-
-  void _etapGecisiniKontrolEt() {
+  void _etapVeKademeKontrolEt() {
     if (!dortAgacAktif && puan >= dortAgacEsikPuan) {
       dortAgacAktif = true;
-      etapBaslangicPuani = puan;
-      hizOfseti = 0.0;
+      oncekiHizKademesi = 1;
       _bildirimGoster(
-        t.isTr ? '4. AĞAÇ AÇILDI! HIZ YAVAŞLADI' : '4TH TREE UNLOCKED! SPEED RESET',
+        t.isTr ? '4. AĞAÇ AÇILDI! HIZ 1. KADEMEDE' : '4TH TREE UNLOCKED!',
         Colors.lightGreenAccent,
+        sure: 1.05,
+      );
+      return;
+    }
+
+    final yeniKademe = aktifHizKademesi;
+    if (yeniKademe != oncekiHizKademesi) {
+      oncekiHizKademesi = yeniKademe;
+      _bildirimGoster(
+        '${t.speedLabel}: ${t.tierName(yeniKademe)}',
+        Colors.amberAccent,
+        sure: 0.95,
       );
     }
   }
@@ -715,35 +753,29 @@ class _OyunEkraniState extends State<OyunEkrani>
     }
 
     const double sepetY = 0.82;
-    const double sepetYariGenislik = 0.135;
+    const double sepetYariGenislik = 0.14;
     const double zeminY = 0.91;
 
     final List<DuserNesne> kalacakNesneler = [];
 
     for (final nesne in _nesneler) {
-      nesne.vy += 0.085 * _zorlukCarpani * dt;
+      nesne.vy += 0.062 * _zorlukCarpani * dt;
       nesne.x = (nesne.x + nesne.vx * dt).clamp(0.06, 0.94);
       nesne.y += nesne.vy * dt;
       nesne.aci += nesne.donusHizi * dt;
 
-      final dikeyYakin = (nesne.y - sepetY).abs() < 0.052;
+      final dikeyYakin = (nesne.y - sepetY).abs() < 0.055;
       final yatayYakin = (nesne.x - oyuncuX).abs() <= sepetYariGenislik;
 
       if (dikeyYakin && yatayYakin && nesne.vy > 0) {
-        if (nesne.tur == NesneTuru.muz) {
-          puan += nesne.puanDegeri;
-          _bildirimGoster('+${nesne.puanDegeri}', Colors.amberAccent,
-              sure: 0.55);
+        puan += nesne.puanDegeri;
+        _bildirimGoster('+${nesne.puanDegeri}', Colors.amberAccent,
+            sure: 0.65);
+
+        if (nesne.tur == NesneTuru.para100 || nesne.tur == NesneTuru.para200) {
+          _sesMotoru.bonusSesiCal();
+        } else {
           _sesMotoru.yakalaSesiCal();
-        } else if (nesne.tur == NesneTuru.saatBonusu) {
-          hizOfseti = (hizOfseti - 0.25).clamp(-0.25, 0.5);
-          _bildirimGoster(t.clockBonusToast, Colors.cyanAccent, sure: 1.0);
-          _sesMotoru.bonusSesiCal();
-        } else if (nesne.tur == NesneTuru.kristalBonusu) {
-          puan += 200;
-          _bildirimGoster(t.crystalBonusToast, Colors.purpleAccent.shade100,
-              sure: 1.0);
-          _sesMotoru.bonusSesiCal();
         }
 
         if (puan > rekor) {
@@ -751,12 +783,14 @@ class _OyunEkraniState extends State<OyunEkrani>
           yeniRekorKirildi = true;
           _rekoruKaydet(rekor);
         }
-        _etapGecisiniKontrolEt();
+        _etapVeKademeKontrolEt();
         continue;
       }
 
       if (nesne.y >= zeminY) {
-        if (nesne.tur == NesneTuru.muz) {
+        if (nesne.tur == NesneTuru.muz ||
+            nesne.tur == NesneTuru.coconut ||
+            nesne.tur == NesneTuru.ananas) {
           iska += 1;
           _bildirimGoster(t.missToast(iska, maxIska), Colors.redAccent.shade100,
               sure: 0.7);
@@ -791,20 +825,32 @@ class _OyunEkraniState extends State<OyunEkrani>
     _sesMotoru.maymunSesiCal();
 
     final double baslangicX = _agacMerkezX(secilenAgac);
-    final double hedefeEgilim = (oyuncuX - baslangicX) * 0.22;
+    final double hedefeEgilim = (oyuncuX - baslangicX) * 0.20;
     final double rastgeleSapma = (_rnd.nextDouble() - 0.5) * 0.14;
 
-    // Nadir bonus düşüşleri (~%4 saat, ~%4 kristal)
+    // Meyve & çok nadir para bonus dağılımı:
+    // 0.00 - 0.015: +200 madeni para (çok nadir)
+    // 0.015 - 0.035: +100 madeni para (çok nadir)
+    // 0.035 - 0.085: Ananas (en nadir meyve)
+    // 0.085 - 0.225: Coconut (nadir meyve)
+    // 0.225 - 1.000: Muz (standart)
     final double zar = _rnd.nextDouble();
+    final int tier = aktifHizKademesi;
     NesneTuru tur = NesneTuru.muz;
-    int puanDegeri = _aktifMuzPuani();
+    int puanDegeri = _muzPuani(tier);
 
-    if (zar < 0.04) {
-      tur = NesneTuru.saatBonusu;
-      puanDegeri = 0;
-    } else if (zar < 0.08) {
-      tur = NesneTuru.kristalBonusu;
+    if (zar < 0.015) {
+      tur = NesneTuru.para200;
       puanDegeri = 200;
+    } else if (zar < 0.035) {
+      tur = NesneTuru.para100;
+      puanDegeri = 100;
+    } else if (zar < 0.085) {
+      tur = NesneTuru.ananas;
+      puanDegeri = _ananasPuani(tier);
+    } else if (zar < 0.225) {
+      tur = NesneTuru.coconut;
+      puanDegeri = _coconutPuani(tier);
     }
 
     _nesneler.add(
@@ -813,18 +859,18 @@ class _OyunEkraniState extends State<OyunEkrani>
         tur: tur,
         puanDegeri: puanDegeri,
         x: baslangicX,
-        y: 0.24,
+        y: 0.28,
         vx: (hedefeEgilim + rastgeleSapma).clamp(-0.20, 0.20),
-        vy: (0.24 + _rnd.nextDouble() * 0.08) * _zorlukCarpani,
+        vy: (0.19 + _rnd.nextDouble() * 0.06) * _zorlukCarpani,
         aci: _rnd.nextDouble() * pi * 2,
-        donusHizi: (_rnd.nextBool() ? 1 : -1) * (3.2 + _rnd.nextDouble() * 3.0),
+        donusHizi: (_rnd.nextBool() ? 1 : -1) * (2.6 + _rnd.nextDouble() * 2.5),
       ),
     );
   }
 
   double _agacMerkezX(int index) {
-    const double solKenar = 0.14;
-    const double sagKenar = 0.86;
+    const double solKenar = 0.15;
+    const double sagKenar = 0.85;
     if (aktifAgacSayisi <= 1) return 0.5;
     return solKenar + (sagKenar - solKenar) * (index / (aktifAgacSayisi - 1));
   }
@@ -840,7 +886,8 @@ class _OyunEkraniState extends State<OyunEkrani>
     }
 
     if (buOyundaReklamSayisi >= maxOyundaReklamHakki) {
-      final bitis = DateTime.now().add(const Duration(seconds: reklamCooldownSaniye));
+      final bitis =
+          DateTime.now().add(const Duration(seconds: reklamCooldownSaniye));
       setState(() {
         reklamCooldownBitisZamani = bitis;
         aktifCooldownUyari = t.adLimitCooldownMsg(
@@ -860,29 +907,6 @@ class _OyunEkraniState extends State<OyunEkrani>
             DateTime.now().add(const Duration(seconds: reklamCooldownSaniye));
       }
       _sonFrameZamani = DateTime.now();
-    });
-  }
-
-  Future<void> _yuzHakSatinAl() async {
-    final available = await _iap.isAvailable();
-    if (available) {
-      final response = await _iap.queryProductDetails({urun100HakId});
-      if (response.productDetails.isNotEmpty) {
-        final param = PurchaseParam(productDetails: response.productDetails.first);
-        await _iap.buyConsumable(purchaseParam: param);
-        return;
-      }
-    }
-
-    // Mağaza ürün kaydı henüz aktif değilse test/yerel simülasyon akışı olarak +100 hak ekle
-    if (!mounted) return;
-    setState(() {
-      kalanHak += 100;
-      if (oyunBitti) {
-        oyunBitti = false;
-        iska = 0;
-        _sonFrameZamani = DateTime.now();
-      }
     });
   }
 
@@ -907,16 +931,16 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   List<LiderlikGirdisi> _top10Listesi() {
     const tabanSkorlar = [
-      ('JungleAce', 1420, Colors.amber),
-      ('Bananator', 1180, Colors.orangeAccent),
-      ('CanopyPro', 960, Colors.lightGreenAccent),
-      ('LeafRunner', 780, Colors.cyanAccent),
-      ('Treetop99', 640, Colors.pinkAccent),
-      ('BasketKing', 520, Colors.tealAccent),
-      ('RhythmMonkey', 410, Colors.amberAccent),
-      ('TropikHiz', 320, Colors.limeAccent),
-      ('OrmanKusu', 240, Colors.lightBlueAccent),
-      ('NovaCatch', 150, Colors.purpleAccent),
+      ('JungleAce', 5400, Colors.amber),
+      ('Bananator', 4350, Colors.orangeAccent),
+      ('CanopyPro', 3620, Colors.lightGreenAccent),
+      ('LeafRunner', 2980, Colors.cyanAccent),
+      ('Treetop99', 2450, Colors.pinkAccent),
+      ('BasketKing', 1920, Colors.tealAccent),
+      ('RhythmMonkey', 1480, Colors.amberAccent),
+      ('TropikHiz', 1120, Colors.limeAccent),
+      ('OrmanKusu', 840, Colors.lightBlueAccent),
+      ('NovaCatch', 560, Colors.purpleAccent),
     ];
 
     final liste = <LiderlikGirdisi>[
@@ -990,14 +1014,13 @@ class _OyunEkraniState extends State<OyunEkrani>
       iska = 0;
       kalanHak = 1;
       dortAgacAktif = false;
-      etapBaslangicPuani = 0;
-      hizOfseti = 0.0;
+      oncekiHizKademesi = 1;
       buOyundaReklamSayisi = 0;
       aktifCooldownUyari = null;
       oyuncuX = 0.5;
       aktifMaymunAgac = null;
       maymunKalanSure = 0;
-      firlatmaSayaci = 0.75;
+      firlatmaSayaci = 0.85;
       anlikBildirimMetni = null;
       _nesneler.clear();
       _sonFrameZamani = DateTime.now();
@@ -1007,7 +1030,7 @@ class _OyunEkraniState extends State<OyunEkrani>
   void _hareketEttir(double localX, double genislik) {
     if (_oyunAktifDegil || genislik <= 0) return;
     setState(() {
-      oyuncuX = (localX / genislik).clamp(0.14, 0.86);
+      oyuncuX = (localX / genislik).clamp(0.15, 0.85);
     });
   }
 
@@ -1015,7 +1038,6 @@ class _OyunEkraniState extends State<OyunEkrani>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _uiSayacTimer?.cancel();
-    _iapSub?.cancel();
     _gameLoopController.dispose();
     _sesMotoru.kapat();
     super.dispose();
@@ -1024,6 +1046,7 @@ class _OyunEkraniState extends State<OyunEkrani>
   @override
   Widget build(BuildContext context) {
     final genelSira = _genelSiraHesapla();
+    final tier = aktifHizKademesi;
 
     return Scaffold(
       body: LayoutBuilder(
@@ -1077,7 +1100,7 @@ class _OyunEkraniState extends State<OyunEkrani>
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 14, vertical: 6),
                                 decoration: BoxDecoration(
-                                  color: Colors.black.withOpacity(0.58),
+                                  color: Colors.black.withOpacity(0.62),
                                   borderRadius: BorderRadius.circular(20),
                                   border: Border.all(
                                       color: Colors.amberAccent, width: 2),
@@ -1134,11 +1157,11 @@ class _OyunEkraniState extends State<OyunEkrani>
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: Colors.black.withOpacity(0.38),
+                                    color: Colors.black.withOpacity(0.45),
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
-                                    '${dortAgacAktif ? t.stage4Label : t.stage3Label} • ${t.speedLabel}: ${_zorlukCarpani.toStringAsFixed(1)}x',
+                                    '${dortAgacAktif ? t.stage4Label : t.stage3Label} • ${t.tierName(tier)}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -1643,27 +1666,6 @@ class _OyunEkraniState extends State<OyunEkrani>
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _yuzHakSatinAl,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.lightGreenAccent,
-                        foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      icon: const Icon(Icons.shopping_bag_rounded),
-                      label: Text(
-                        t.buy100Lives,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w900, fontSize: 13.5),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: _oyunuSifirla,
                       style: OutlinedButton.styleFrom(
@@ -1743,7 +1745,7 @@ class _BilgiRozeti extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.52),
+        color: Colors.black.withOpacity(0.56),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: vurguRengi.withOpacity(0.75), width: 1.5),
       ),
@@ -1845,12 +1847,20 @@ class OrmanOyunuPainter extends CustomPainter {
     _sepetliKarakteriCiz(canvas, size, oyuncuX * size.width);
 
     for (final nesne in nesneler) {
-      if (nesne.tur == NesneTuru.muz) {
-        _muzuCiz(canvas, size, nesne);
-      } else if (nesne.tur == NesneTuru.saatBonusu) {
-        _saatBonusuCiz(canvas, size, nesne);
-      } else {
-        _kristalBonusuCiz(canvas, size, nesne);
+      switch (nesne.tur) {
+        case NesneTuru.muz:
+          _muzuCiz(canvas, size, nesne);
+          break;
+        case NesneTuru.coconut:
+          _coconutCiz(canvas, size, nesne);
+          break;
+        case NesneTuru.ananas:
+          _ananasCiz(canvas, size, nesne);
+          break;
+        case NesneTuru.para100:
+        case NesneTuru.para200:
+          _madeniParaCiz(canvas, size, nesne);
+          break;
       }
     }
   }
@@ -1868,23 +1878,32 @@ class OrmanOyunuPainter extends CustomPainter {
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, bgPaint);
 
+    // Üst skorboard arkasını dolduran yoğun orman yaprakları
+    final ustYaprakKoyu = Paint()..color = const Color(0xFF1E4634);
+    final ustYaprakAcik = Paint()..color = const Color(0xFF2D6A4F);
+    for (double x = -15; x <= size.width + 20; x += 42) {
+      canvas.drawCircle(Offset(x, 12), 28, ustYaprakKoyu);
+      canvas.drawCircle(Offset(x + 18, 22), 24, ustYaprakAcik);
+      canvas.drawCircle(Offset(x + 8, 42), 20, ustYaprakKoyu);
+    }
+
     final uzakAgacPaint = Paint()
       ..color = const Color(0xFF1E4634).withOpacity(0.65);
     final uzakYaprakPaint = Paint()
       ..color = const Color(0xFF285943).withOpacity(0.7);
     for (double x = size.width * 0.08;
         x < size.width;
-        x += size.width * 0.22) {
+        x += size.width * 0.24) {
       canvas.drawRect(
-        Rect.fromLTWH(x - 10, size.height * 0.12, 20, size.height * 0.8),
+        Rect.fromLTWH(x - 10, size.height * 0.22, 20, size.height * 0.7),
         uzakAgacPaint,
       );
       canvas.drawCircle(
-          Offset(x, size.height * 0.22), 54, uzakYaprakPaint);
+          Offset(x, size.height * 0.28), 48, uzakYaprakPaint);
       canvas.drawCircle(
-          Offset(x - 30, size.height * 0.27), 42, uzakYaprakPaint);
+          Offset(x - 28, size.height * 0.32), 38, uzakYaprakPaint);
       canvas.drawCircle(
-          Offset(x + 30, size.height * 0.27), 42, uzakYaprakPaint);
+          Offset(x + 28, size.height * 0.32), 38, uzakYaprakPaint);
     }
 
     final zeminTop = size.height * 0.90;
@@ -1902,7 +1921,8 @@ class OrmanOyunuPainter extends CustomPainter {
 
   void _muzAgaciVeMaymunCiz(
       Canvas canvas, Size size, double cx, bool maymunCikti) {
-    final tepeY = size.height * 0.14;
+    // Skorboardun altında kalacak şekilde ağaç tepesi ve maymun aşağı çekildi
+    final tepeY = size.height * 0.23;
     final govdeAltY = size.height * 0.90;
 
     const int katmanSayisi = 6;
@@ -1913,7 +1933,7 @@ class OrmanOyunuPainter extends CustomPainter {
       final y1 = tepeY + k * katmanYukseklik;
       final y2 = y1 + katmanYukseklik * 1.12;
       final oran = k / katmanSayisi;
-      final yarimGenislik = 13.0 + oran * 6.0;
+      final yarimGenislik = 12.5 + oran * 5.5;
 
       final govdeRenk = k.isEven
           ? const Color(0xFF6B8E23)
@@ -1940,8 +1960,8 @@ class OrmanOyunuPainter extends CustomPainter {
 
       final yaprakPath = Path()
         ..moveTo(0, 0)
-        ..quadraticBezierTo(uzunluk * 0.45, -18, uzunluk, 6)
-        ..quadraticBezierTo(uzunluk * 0.48, 12, 0, 2)
+        ..quadraticBezierTo(uzunluk * 0.45, -16, uzunluk, 6)
+        ..quadraticBezierTo(uzunluk * 0.48, 11, 0, 2)
         ..close();
 
       canvas.drawPath(yaprakPath, Paint()..color = renk);
@@ -1955,13 +1975,13 @@ class OrmanOyunuPainter extends CustomPainter {
       canvas.restore();
     }
 
-    muzYapraciCiz(-0.65, 52, const Color(0xFF2D6A4F));
-    muzYapraciCiz(-pi + 0.65, 52, const Color(0xFF2D6A4F));
-    muzYapraciCiz(-0.28, 58, const Color(0xFF40916C));
-    muzYapraciCiz(-pi + 0.28, 58, const Color(0xFF40916C));
+    muzYapraciCiz(-0.65, 48, const Color(0xFF2D6A4F));
+    muzYapraciCiz(-pi + 0.65, 48, const Color(0xFF2D6A4F));
+    muzYapraciCiz(-0.28, 54, const Color(0xFF40916C));
+    muzYapraciCiz(-pi + 0.28, 54, const Color(0xFF40916C));
 
     if (maymunCikti) {
-      final maymunY = tepeY + 44;
+      final maymunY = tepeY + 38;
       final kurkKoyu = Paint()..color = const Color(0xFF3E2723);
       final kurkOrta = Paint()..color = const Color(0xFF5D4037);
       final kurkAcik = Paint()..color = const Color(0xFF795548);
@@ -1969,88 +1989,88 @@ class OrmanOyunuPainter extends CustomPainter {
       final tenGolge = Paint()..color = const Color(0xFFBA8456);
 
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY + 18), width: 44, height: 22),
+        Rect.fromCenter(center: Offset(cx, maymunY + 17), width: 42, height: 20),
         kurkOrta,
       );
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY + 19), width: 22, height: 15),
+        Rect.fromCenter(center: Offset(cx, maymunY + 18), width: 20, height: 14),
         tenGolge,
       );
 
       for (final yon in [-1.0, 1.0]) {
-        final kulakMerkez = Offset(cx + yon * 24.5, maymunY - 1);
-        canvas.drawCircle(kulakMerkez, 11.5, kurkKoyu);
-        canvas.drawCircle(kulakMerkez, 7.6, tenRengi);
+        final kulakMerkez = Offset(cx + yon * 23, maymunY - 1);
+        canvas.drawCircle(kulakMerkez, 10.5, kurkKoyu);
+        canvas.drawCircle(kulakMerkez, 7.0, tenRengi);
       }
 
       for (final yon in [-1.0, 1.0]) {
         canvas.drawOval(
           Rect.fromCenter(
-              center: Offset(cx + yon * 18, maymunY + 3), width: 14, height: 18),
+              center: Offset(cx + yon * 17, maymunY + 3), width: 13, height: 17),
           kurkAcik,
         );
       }
 
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY - 1), width: 42, height: 39),
+        Rect.fromCenter(center: Offset(cx, maymunY - 1), width: 40, height: 37),
         kurkOrta,
       );
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY - 18), width: 18, height: 9),
+        Rect.fromCenter(center: Offset(cx, maymunY - 17), width: 17, height: 8),
         kurkKoyu,
       );
 
       canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(cx - 7.0, maymunY - 2.5), width: 14, height: 13),
+            center: Offset(cx - 6.5, maymunY - 2.5), width: 13, height: 12),
         tenRengi,
       );
       canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(cx + 7.0, maymunY - 2.5), width: 14, height: 13),
+            center: Offset(cx + 6.5, maymunY - 2.5), width: 13, height: 12),
         tenRengi,
       );
       canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(cx, maymunY + 6.5), width: 24, height: 16),
+            center: Offset(cx, maymunY + 6.0), width: 22, height: 15),
         tenRengi,
       );
 
       final gozPaint = Paint()..color = const Color(0xFF140D09);
       final parlaklikPaint = Paint()..color = Colors.white;
       for (final yon in [-1.0, 1.0]) {
-        final gx = cx + yon * 7.0;
+        final gx = cx + yon * 6.5;
         final gy = maymunY - 2.5;
-        canvas.drawCircle(Offset(gx, gy), 3.6, gozPaint);
-        canvas.drawCircle(Offset(gx + 1.1, gy - 1.1), 1.2, parlaklikPaint);
+        canvas.drawCircle(Offset(gx, gy), 3.4, gozPaint);
+        canvas.drawCircle(Offset(gx + 1.0, gy - 1.0), 1.1, parlaklikPaint);
       }
 
-      canvas.drawCircle(Offset(cx - 3.0, maymunY + 4.5), 1.6, tenGolge);
-      canvas.drawCircle(Offset(cx + 3.0, maymunY + 4.5), 1.6, tenGolge);
+      canvas.drawCircle(Offset(cx - 2.8, maymunY + 4.2), 1.5, tenGolge);
+      canvas.drawCircle(Offset(cx + 2.8, maymunY + 4.2), 1.5, tenGolge);
 
       canvas.drawArc(
-        Rect.fromCenter(center: Offset(cx, maymunY + 8.5), width: 13, height: 7.5),
+        Rect.fromCenter(center: Offset(cx, maymunY + 8.0), width: 12, height: 7),
         0.18,
         pi - 0.36,
         false,
         Paint()
           ..color = const Color(0xFF3E2723)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.9,
+          ..strokeWidth = 1.8,
       );
     }
 
-    muzYapraciCiz(0.42, 54, const Color(0xFF52B788));
-    muzYapraciCiz(pi - 0.42, 54, const Color(0xFF52B788));
-    muzYapraciCiz(0.15, 44, const Color(0xFF74C69D));
-    muzYapraciCiz(pi - 0.15, 44, const Color(0xFF74C69D));
+    muzYapraciCiz(0.42, 50, const Color(0xFF52B788));
+    muzYapraciCiz(pi - 0.42, 50, const Color(0xFF52B788));
+    muzYapraciCiz(0.15, 42, const Color(0xFF74C69D));
+    muzYapraciCiz(pi - 0.15, 42, const Color(0xFF74C69D));
   }
 
   void _muzuCiz(Canvas canvas, Size size, DuserNesne nesne) {
     canvas.save();
     canvas.translate(nesne.x * size.width, nesne.y * size.height);
     canvas.rotate(nesne.aci);
-    canvas.scale(1.42);
+    canvas.scale(1.38);
 
     final haloPath = Path()
       ..moveTo(-14, -6)
@@ -2066,14 +2086,6 @@ class OrmanOyunuPainter extends CustomPainter {
     );
 
     canvas.drawPath(haloPath, Paint()..color = const Color(0xFFFFE135));
-    canvas.drawLine(
-      const Offset(-10, -2),
-      const Offset(10, -1),
-      Paint()
-        ..color = const Color(0xFFE5B800).withOpacity(0.65)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
-    );
     canvas.drawPath(
       haloPath,
       Paint()
@@ -2087,137 +2099,305 @@ class OrmanOyunuPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _saatBonusuCiz(Canvas canvas, Size size, DuserNesne nesne) {
+  /// Gerçeğe yakın lifli kahverengi Hindistan cevizi (Coconut)
+  void _coconutCiz(Canvas canvas, Size size, DuserNesne nesne) {
     canvas.save();
     canvas.translate(nesne.x * size.width, nesne.y * size.height);
+    canvas.rotate(nesne.aci);
+    canvas.scale(1.35);
+
+    final kabukRect = Rect.fromCenter(center: Offset.zero, width: 26, height: 30);
+    canvas.drawOval(
+      kabukRect,
+      Paint()..color = const Color(0xFF4E2A14),
+    );
+
+    // Lifli doku çizgileri
+    final lifPaint = Paint()
+      ..color = const Color(0xFF7B4826).withOpacity(0.75)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    canvas.drawArc(
+      Rect.fromCenter(center: const Offset(-3, 0), width: 20, height: 26),
+      -1.2,
+      2.4,
+      false,
+      lifPaint,
+    );
+    canvas.drawArc(
+      Rect.fromCenter(center: const Offset(3, 0), width: 20, height: 26),
+      1.9,
+      2.4,
+      false,
+      lifPaint,
+    );
+
+    // Üç tipik Hindistan cevizi gözü
+    final gozPaint = Paint()..color = const Color(0xFF2B1508);
+    canvas.drawCircle(const Offset(-4, -7), 1.8, gozPaint);
+    canvas.drawCircle(const Offset(4, -7), 1.8, gozPaint);
+    canvas.drawCircle(const Offset(0, -3.5), 1.9, gozPaint);
+
+    // Dış kontur
+    canvas.drawOval(
+      kabukRect,
+      Paint()
+        ..color = const Color(0xFF2A1407)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
+
+    canvas.restore();
+  }
+
+  /// Baklava kabuklu ve yeşil taçlı Ananas
+  void _ananasCiz(Canvas canvas, Size size, DuserNesne nesne) {
+    canvas.save();
+    canvas.translate(nesne.x * size.width, nesne.y * size.height);
+    canvas.rotate(nesne.aci);
+    canvas.scale(1.32);
+
+    // Yeşil yaprak tacı (üst)
+    final yaprakKoyu = Paint()..color = const Color(0xFF2E7D32);
+    final yaprakAcik = Paint()..color = const Color(0xFF66BB6A);
+
+    for (final angle in [-0.45, 0.0, 0.45]) {
+      canvas.save();
+      canvas.translate(0, -11);
+      canvas.rotate(angle);
+      final crownPath = Path()
+        ..moveTo(-4, 0)
+        ..lineTo(0, -13)
+        ..lineTo(4, 0)
+        ..close();
+      canvas.drawPath(
+          crownPath, angle == 0.0 ? yaprakAcik : yaprakKoyu);
+      canvas.restore();
+    }
+
+    // Altın-turuncu ananas gövdesi
+    final govdeRect =
+        Rect.fromCenter(center: const Offset(0, 3), width: 24, height: 28);
+    canvas.drawOval(
+      govdeRect,
+      Paint()..color = const Color(0xFFF39C12),
+    );
+
+    // Çapraz baklava desen çizgileri
+    canvas.save();
+    canvas.clipPath(Path()..addOval(govdeRect));
+    final desenPaint = Paint()
+      ..color = const Color(0xFF9C5700)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+    for (double d = -26; d <= 26; d += 8.5) {
+      canvas.drawLine(
+        Offset(d - 14, -14),
+        Offset(d + 14, 20),
+        desenPaint,
+      );
+      canvas.drawLine(
+        Offset(d + 14, -14),
+        Offset(d - 14, 20),
+        desenPaint,
+      );
+    }
+    canvas.restore();
+
+    canvas.drawOval(
+      govdeRect,
+      Paint()
+        ..color = const Color(0xFF6E3B00)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
+
+    canvas.restore();
+  }
+
+  /// Yuvarlak altın madeni para bonus (+100 / +200)
+  void _madeniParaCiz(Canvas canvas, Size size, DuserNesne nesne) {
+    canvas.save();
+    canvas.translate(nesne.x * size.width, nesne.y * size.height);
+
     canvas.drawCircle(
       Offset.zero,
-      18,
+      19,
       Paint()..color = Colors.black.withOpacity(0.35),
     );
     canvas.drawCircle(
       Offset.zero,
-      15.5,
-      Paint()..color = const Color(0xFF00E5FF),
+      17,
+      Paint()..color = const Color(0xFFFFD54F),
     );
     canvas.drawCircle(
       Offset.zero,
-      15.5,
+      14,
       Paint()
-        ..color = Colors.white
+        ..color = const Color(0xFFFF8F00)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
+        ..strokeWidth = 1.8,
     );
-    canvas.drawLine(
-      Offset.zero,
-      const Offset(0, -8),
-      Paint()
-        ..color = Colors.black
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round,
+
+    final label = nesne.tur == NesneTuru.para200 ? '+200' : '+100';
+    final tp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: const TextStyle(
+          color: Color(0xFF4E2600),
+          fontSize: 9.5,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    tp.paint(
+      canvas,
+      Offset(-tp.width / 2, -tp.height / 2),
     );
-    canvas.drawLine(
-      Offset.zero,
-      const Offset(7, 2),
-      Paint()
-        ..color = Colors.black
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round,
-    );
+
     canvas.restore();
   }
 
-  void _kristalBonusuCiz(Canvas canvas, Size size, DuserNesne nesne) {
-    canvas.save();
-    canvas.translate(nesne.x * size.width, nesne.y * size.height);
-    final path = Path()
-      ..moveTo(0, -20)
-      ..lineTo(15, 0)
-      ..lineTo(0, 20)
-      ..lineTo(-15, 0)
-      ..close();
-    canvas.drawPath(
-      path,
-      Paint()..color = const Color(0xFFE040FB),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
-    );
-    canvas.restore();
-  }
-
+  /// Tek eliyle başının üstündeki eliptik dokulu sepeti tutan karakter
   void _sepetliKarakteriCiz(Canvas canvas, Size size, double cx) {
     final zeminY = size.height * 0.91;
-    const double olcek = 1.4;
+    const double olcek = 1.38;
 
     canvas.save();
     canvas.translate(cx, zeminY);
     canvas.scale(olcek);
 
+    // Bacaklar
     final pantolonPaint = Paint()..color = const Color(0xFF264653);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-12, -20, 9, 20),
+        const Rect.fromLTWH(-11, -20, 8.5, 20),
         const Radius.circular(3),
       ),
       pantolonPaint,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromLTWH(3, -20, 9, 20),
+        const Rect.fromLTWH(2.5, -20, 8.5, 20),
         const Radius.circular(3),
       ),
       pantolonPaint,
     );
 
+    // Gövde
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-17, -50, 34, 32),
+        const Rect.fromLTWH(-16, -49, 32, 31),
         const Radius.circular(10),
       ),
       Paint()..color = const Color(0xFF1D3557),
     );
 
+    // Boşta kalan sol kol
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(-22, -45, 7, 18),
+        const Radius.circular(3.5),
+      ),
+      Paint()..color = const Color(0xFFF1C27D),
+    );
+
+    // Tek el yukarı uzanarak başın üstündeki sepeti tutuyor
+    final kolPath = Path()
+      ..moveTo(12, -44)
+      ..quadraticBezierTo(18, -62, 10, -76);
+    canvas.drawPath(
+      kolPath,
+      Paint()
+        ..color = const Color(0xFFF1C27D)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6.5
+        ..strokeCap = StrokeCap.round,
+    );
     canvas.drawCircle(
-        const Offset(0, -63), 16, Paint()..color = const Color(0xFFF1C27D));
+      const Offset(10, -76),
+      4.2,
+      Paint()..color = const Color(0xFFF1C27D),
+    );
+
+    // Baş ve yüz
     canvas.drawCircle(
-        const Offset(-5, -64), 2.2, Paint()..color = Colors.black);
+        const Offset(0, -61), 15, Paint()..color = const Color(0xFFF1C27D));
     canvas.drawCircle(
-        const Offset(5, -64), 2.2, Paint()..color = Colors.black);
+        const Offset(-4.5, -62), 2.0, Paint()..color = Colors.black);
+    canvas.drawCircle(
+        const Offset(4.5, -62), 2.0, Paint()..color = Colors.black);
     canvas.drawArc(
-      const Rect.fromLTWH(-4, -60, 8, 5),
+      const Rect.fromLTWH(-3.8, -58, 7.6, 4.5),
       0.2,
       pi - 0.4,
       false,
       Paint()
         ..color = const Color(0xFF6D4C41)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
+        ..strokeWidth = 1.4,
     );
 
-    const double sepetGenislik = 58;
-    const double sepetYukseklik = 24;
-    const double sepetAltY = -79;
-    const double sepetUstY = sepetAltY - sepetYukseklik;
+    // Eliptik formda gerçek hasır dokulu sepet
+    final sepetMerkez = const Offset(0, -86);
+    final sepetRect =
+        Rect.fromCenter(center: sepetMerkez, width: 64, height: 28);
 
-    final sepetPath = Path()
-      ..moveTo(-sepetGenislik * 0.42, sepetUstY)
-      ..lineTo(sepetGenislik * 0.42, sepetUstY)
-      ..lineTo(sepetGenislik * 0.54, sepetAltY)
-      ..lineTo(-sepetGenislik * 0.54, sepetAltY)
-      ..close();
+    canvas.drawOval(
+      sepetRect,
+      Paint()..color = const Color(0xFFD49A6A),
+    );
 
-    canvas.drawPath(sepetPath, Paint()..color = const Color(0xFFD49A6A));
-    canvas.drawPath(
-      sepetPath,
+    canvas.save();
+    canvas.clipPath(Path()..addOval(sepetRect));
+
+    final yatayOrgu = Paint()
+      ..color = const Color(0xFF7F4F24).withOpacity(0.75)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    for (double y = sepetRect.top + 4; y < sepetRect.bottom; y += 5.0) {
+      canvas.drawLine(
+        Offset(sepetRect.left, y),
+        Offset(sepetRect.right, y),
+        yatayOrgu,
+      );
+    }
+
+    final caprazOrgu = Paint()
+      ..color = const Color(0xFF5C3A21).withOpacity(0.65)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+    for (double x = sepetRect.left - 20; x < sepetRect.right + 20; x += 8.0) {
+      canvas.drawLine(
+        Offset(x, sepetRect.top),
+        Offset(x + 16, sepetRect.bottom),
+        caprazOrgu,
+      );
+      canvas.drawLine(
+        Offset(x + 16, sepetRect.top),
+        Offset(x, sepetRect.bottom),
+        caprazOrgu,
+      );
+    }
+
+    canvas.restore();
+
+    // Eliptik dış kenar ve iç ağız halkası
+    canvas.drawOval(
+      sepetRect,
       Paint()
         ..color = const Color(0xFF5C3A21)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.2,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(0, -90), width: 54, height: 11),
+      Paint()
+        ..color = const Color(0xFF4A2E1B).withOpacity(0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
     );
 
     canvas.restore();
