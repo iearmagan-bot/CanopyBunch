@@ -29,6 +29,7 @@ class OyuncuMetinleri {
   String get rankLabel => isTr ? 'Genel Sıra' : 'Global Rank';
   String get top10Title =>
       isTr ? 'LEADERBOARD - İLK 10' : 'LEADERBOARD - TOP 10';
+  String get getReadyLabel => isTr ? 'HAZIRLAN!' : 'GET READY!';
 
   String treesLabel(int count) => isTr ? '$count Ağaç' : '$count Trees';
 
@@ -488,11 +489,11 @@ class OyunEkrani extends StatefulWidget {
 class _OyunEkraniState extends State<OyunEkrani>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const int maxIska = 10;
-  static const int kademePuanAdimi = 1750; // 1500-2000 bandında kademe artışı
-  static const int agacDegisimPuanAdimi = 1100; // Ağaç sayısı sık değişmez
+  static const int kademePuanAdimi = 1750;
+  static const int agacDegisimPuanAdimi = 1100;
   static const double agacDegisimMinSureSn = 32.0;
-  static const int reklamHakPaketi = 3;
-  static const int maxOyundaReklamHakki = 2;
+  static const int reklamHakPaketi = 3; // Reklam başına +3 hak
+  static const int maxOyundaReklamHakki = 2; // Aynı oyunda en fazla 2 kez
   static const int reklamCooldownSaniye = 600;
 
   static const String rekorKey = 'canopy_bunch_best_score_v1';
@@ -515,6 +516,10 @@ class _OyunEkraniState extends State<OyunEkrani>
   int sonAgacDegisimPuani = 0;
   double agacDegisimSureSayaci = 0.0;
   int oncekiHizKademesi = 1;
+
+  // 3 - 2 - 1 geri sayım durumu (0: kapalı, 3/2/1: aktif sayı)
+  int geriSayimDegeri = 3;
+  double geriSayimSure = 0.0;
 
   bool oyunBitti = false;
   bool oyunDuraklatildi = false;
@@ -547,12 +552,10 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   OyuncuMetinleri get t => widget.metinler;
 
-  /// Sadece puana bağlı 4 kademe (1: Yavaş, 2: Orta Hızlı, 3: Hızlı, 4: Süper Hızlı)
   int get aktifHizKademesi {
     return ((puan ~/ kademePuanAdimi) + 1).clamp(1, 4);
   }
 
-  /// Tüm hızlar %50 artırılmış çarpan; ağaç geçişinde sıfırlanmaz
   double get _zorlukCarpani {
     final kademeIciOran =
         ((puan % kademePuanAdimi) / kademePuanAdimi).clamp(0.0, 1.0);
@@ -605,7 +608,17 @@ class _OyunEkraniState extends State<OyunEkrani>
   }
 
   bool get _oyunAktifDegil =>
-      oyunBitti || oyunDuraklatildi || ayarlarAcik || liderlikAcik;
+      oyunBitti ||
+      oyunDuraklatildi ||
+      ayarlarAcik ||
+      liderlikAcik ||
+      geriSayimDegeri > 0;
+
+  void _geriSayimBaslat() {
+    geriSayimDegeri = 3;
+    geriSayimSure = 0.0;
+    _sonFrameZamani = DateTime.now();
+  }
 
   @override
   void initState() {
@@ -696,12 +709,7 @@ class _OyunEkraniState extends State<OyunEkrani>
 
     if (agacDegisimSureSayaci >= agacDegisimMinSureSn &&
         (puan - sonAgacDegisimPuani) >= agacDegisimPuanAdimi) {
-      const secenekler = [3, 4, 5];
-      final farkliSecenekler =
-          secenekler.where((s) => s != aktifAgacSayisi).toList();
-      final yeniAgac = farkliSecenekler[_rnd.nextInt(farkliSecenekler.length)];
-
-      aktifAgacSayisi = yeniAgac;
+      aktifAgacSayisi = aktifAgacSayisi == 3 ? 4 : 3;
       sonAgacDegisimPuani = puan;
       agacDegisimSureSayaci = 0.0;
 
@@ -734,6 +742,21 @@ class _OyunEkraniState extends State<OyunEkrani>
         (simdi.difference(_sonFrameZamani!).inMicroseconds / 1000000.0)
             .clamp(0.0, 0.05);
     _sonFrameZamani = simdi;
+
+    if (geriSayimDegeri > 0 && !oyunBitti && !oyunDuraklatildi && !ayarlarAcik && !liderlikAcik) {
+      setState(() {
+        geriSayimSure += dt;
+        if (geriSayimSure >= 0.72) {
+          geriSayimSure = 0.0;
+          if (geriSayimDegeri > 1) {
+            geriSayimDegeri -= 1;
+          } else {
+            geriSayimDegeri = 0;
+          }
+        }
+      });
+      return;
+    }
 
     if (_oyunAktifDegil) return;
 
@@ -772,7 +795,6 @@ class _OyunEkraniState extends State<OyunEkrani>
     final List<DuserNesne> kalacakNesneler = [];
 
     for (final nesne in _nesneler) {
-      // Tüm düşüş ivmesi %50 artırılmış şekilde uygulanır
       nesne.vy += 0.093 * _zorlukCarpani * dt;
       nesne.x = (nesne.x + nesne.vx * dt).clamp(0.06, 0.94);
       nesne.y += nesne.vy * dt;
@@ -877,8 +899,8 @@ class _OyunEkraniState extends State<OyunEkrani>
   }
 
   double _agacMerkezX(int index) {
-    const double solKenar = 0.13;
-    const double sagKenar = 0.87;
+    const double solKenar = 0.14;
+    const double sagKenar = 0.86;
     if (aktifAgacSayisi <= 1) return 0.5;
     return solKenar + (sagKenar - solKenar) * (index / (aktifAgacSayisi - 1));
   }
@@ -906,15 +928,16 @@ class _OyunEkraniState extends State<OyunEkrani>
 
     setState(() {
       buOyundaReklamSayisi += 1;
-      kalanHak += reklamHakPaketi;
+      kalanHak += reklamHakPaketi; // +3 hak
       iska = 0;
       oyunBitti = false;
       aktifCooldownUyari = null;
+      _nesneler.clear();
       if (buOyundaReklamSayisi >= maxOyundaReklamHakki) {
         reklamCooldownBitisZamani =
             DateTime.now().add(const Duration(seconds: reklamCooldownSaniye));
       }
-      _sonFrameZamani = DateTime.now();
+      _geriSayimBaslat();
     });
   }
 
@@ -981,7 +1004,7 @@ class _OyunEkraniState extends State<OyunEkrani>
   void _oyunuDevamEttir() {
     setState(() {
       oyunDuraklatildi = false;
-      _sonFrameZamani = DateTime.now();
+      _geriSayimBaslat();
     });
   }
 
@@ -1033,7 +1056,7 @@ class _OyunEkraniState extends State<OyunEkrani>
       firlatmaSayaci = 0.65;
       anlikBildirimMetni = null;
       _nesneler.clear();
-      _sonFrameZamani = DateTime.now();
+      _geriSayimBaslat();
     });
   }
 
@@ -1231,6 +1254,12 @@ class _OyunEkraniState extends State<OyunEkrani>
                     ),
                   ),
                 ),
+                if (geriSayimDegeri > 0 &&
+                    !oyunBitti &&
+                    !oyunDuraklatildi &&
+                    !ayarlarAcik &&
+                    !liderlikAcik)
+                  _GeriSayimKatmani(),
                 if (oyunDuraklatildi && !oyunBitti) _DuraklatildiKatmani(),
                 if (oyunBitti) _HakBittiKatmani(),
                 if (ayarlarAcik) _AyarlarKatmani(),
@@ -1239,6 +1268,48 @@ class _OyunEkraniState extends State<OyunEkrani>
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _GeriSayimKatmani() {
+    return IgnorePointer(
+      child: Container(
+        color: Colors.black.withOpacity(0.35),
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 20),
+            decoration: BoxDecoration(
+              color: const Color(0xFF16241B).withOpacity(0.92),
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: Colors.amberAccent, width: 3),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  t.getReadyLabel,
+                  style: const TextStyle(
+                    color: Colors.lightGreenAccent,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '$geriSayimDegeri',
+                  style: const TextStyle(
+                    color: Colors.amberAccent,
+                    fontSize: 64,
+                    fontWeight: FontWeight.w900,
+                    height: 1.05,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
