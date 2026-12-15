@@ -24,39 +24,10 @@ class OyuncuMetinleri {
   String get scoreLabel => isTr ? 'PUAN' : 'SCORE';
   String get missLabel => isTr ? 'ISKA' : 'MISS';
   String get livesLabel => isTr ? 'HAK' : 'LIVES';
-  String get speedLabel => isTr ? 'Hız' : 'Speed';
   String get leaderboardBtn => isTr ? 'LEADERBOARD' : 'LEADERBOARD';
   String get rankLabel => isTr ? 'Genel Sıra' : 'Global Rank';
   String get top10Title =>
       isTr ? 'LEADERBOARD - İLK 10' : 'LEADERBOARD - TOP 10';
-  String get getReadyLabel => isTr ? 'HAZIRLAN!' : 'GET READY!';
-
-  String treesLabel(int count) => isTr ? '$count Ağaç' : '$count Trees';
-
-  String tierName(int tier) {
-    if (isTr) {
-      switch (tier) {
-        case 1:
-          return 'Yavaş';
-        case 2:
-          return 'Orta Hızlı';
-        case 3:
-          return 'Hızlı';
-        default:
-          return 'Süper Hızlı';
-      }
-    }
-    switch (tier) {
-      case 1:
-        return 'Slow';
-      case 2:
-        return 'Medium Fast';
-      case 3:
-        return 'Fast';
-      default:
-        return 'Super Fast';
-    }
-  }
 
   String missToast(int miss, int maxMiss) =>
       isTr ? 'ISKA! ($miss/$maxMiss)' : 'MISS! ($miss/$maxMiss)';
@@ -488,11 +459,11 @@ class OyunEkrani extends StatefulWidget {
 
 class _OyunEkraniState extends State<OyunEkrani>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  static const int maxIska = 10;
+  static const int maxIska = 3; // Iskalanma 0/3 üzerinden işler
   static const int kademePuanAdimi = 1750;
   static const int agacDegisimPuanAdimi = 1100;
   static const double agacDegisimMinSureSn = 32.0;
-  static const int reklamHakPaketi = 3; // Reklam başına +3 hak
+  static const int reklamHakPaketi = 3; // Reklam izlenince +3 hak
   static const int maxOyundaReklamHakki = 2; // Aynı oyunda en fazla 2 kez
   static const int reklamCooldownSaniye = 600;
 
@@ -517,7 +488,6 @@ class _OyunEkraniState extends State<OyunEkrani>
   double agacDegisimSureSayaci = 0.0;
   int oncekiHizKademesi = 1;
 
-  // 3 - 2 - 1 geri sayım durumu (0: kapalı, 3/2/1: aktif sayı)
   int geriSayimDegeri = 3;
   double geriSayimSure = 0.0;
 
@@ -700,11 +670,6 @@ class _OyunEkraniState extends State<OyunEkrani>
     final yeniKademe = aktifHizKademesi;
     if (yeniKademe != oncekiHizKademesi) {
       oncekiHizKademesi = yeniKademe;
-      _bildirimGoster(
-        '${t.speedLabel}: ${t.tierName(yeniKademe)}',
-        Colors.amberAccent,
-        sure: 0.95,
-      );
     }
 
     if (agacDegisimSureSayaci >= agacDegisimMinSureSn &&
@@ -716,12 +681,6 @@ class _OyunEkraniState extends State<OyunEkrani>
       if (aktifMaymunAgac != null && aktifMaymunAgac! >= aktifAgacSayisi) {
         aktifMaymunAgac = 0;
       }
-
-      _bildirimGoster(
-        t.treesLabel(aktifAgacSayisi),
-        Colors.lightGreenAccent,
-        sure: 0.9,
-      );
     }
   }
 
@@ -743,10 +702,14 @@ class _OyunEkraniState extends State<OyunEkrani>
             .clamp(0.0, 0.05);
     _sonFrameZamani = simdi;
 
-    if (geriSayimDegeri > 0 && !oyunBitti && !oyunDuraklatildi && !ayarlarAcik && !liderlikAcik) {
+    if (geriSayimDegeri > 0 &&
+        !oyunBitti &&
+        !oyunDuraklatildi &&
+        !ayarlarAcik &&
+        !liderlikAcik) {
       setState(() {
         geriSayimSure += dt;
-        if (geriSayimSure >= 0.72) {
+        if (geriSayimSure >= 0.75) {
           geriSayimSure = 0.0;
           if (geriSayimDegeri > 1) {
             geriSayimDegeri -= 1;
@@ -928,7 +891,7 @@ class _OyunEkraniState extends State<OyunEkrani>
 
     setState(() {
       buOyundaReklamSayisi += 1;
-      kalanHak += reklamHakPaketi; // +3 hak
+      kalanHak += reklamHakPaketi; // Tam +3 hak
       iska = 0;
       oyunBitti = false;
       aktifCooldownUyari = null;
@@ -1183,27 +1146,35 @@ class _OyunEkraniState extends State<OyunEkrani>
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withOpacity(0.45),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    '${t.treesLabel(aktifAgacSayisi)} • ${t.tierName(tier)}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withOpacity(0.48),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '$aktifAgacSayisi',
                                     style: const TextStyle(
-                                        color: Colors.white, fontSize: 11),
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                    ),
                                   ),
-                                ),
+                                  const SizedBox(width: 3),
+                                  const Icon(
+                                    Icons.park_rounded,
+                                    color: Colors.lightGreenAccent,
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  _UcgenHizGostergesi(kademe: tier),
+                                ],
                               ),
                             ),
-                            const SizedBox(width: 6),
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -1274,40 +1245,17 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   Widget _GeriSayimKatmani() {
     return IgnorePointer(
-      child: Container(
-        color: Colors.black.withOpacity(0.35),
-        child: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 20),
-            decoration: BoxDecoration(
-              color: const Color(0xFF16241B).withOpacity(0.92),
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: Colors.amberAccent, width: 3),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  t.getReadyLabel,
-                  style: const TextStyle(
-                    color: Colors.lightGreenAccent,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '$geriSayimDegeri',
-                  style: const TextStyle(
-                    color: Colors.amberAccent,
-                    fontSize: 64,
-                    fontWeight: FontWeight.w900,
-                    height: 1.05,
-                  ),
-                ),
-              ],
-            ),
+      child: Center(
+        child: Text(
+          '$geriSayimDegeri',
+          style: const TextStyle(
+            color: Colors.amberAccent,
+            fontSize: 96,
+            fontWeight: FontWeight.w900,
+            height: 1.0,
+            shadows: [
+              Shadow(blurRadius: 16, color: Colors.black, offset: Offset(0, 4)),
+            ],
           ),
         ),
       ),
@@ -1768,6 +1716,28 @@ class _OyunEkraniState extends State<OyunEkrani>
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UcgenHizGostergesi extends StatelessWidget {
+  final int kademe;
+
+  const _UcgenHizGostergesi({required this.kademe});
+
+  @override
+  Widget build(BuildContext context) {
+    final adet = kademe.clamp(1, 4);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(
+        adet,
+        (_) => const Icon(
+          Icons.play_arrow_rounded,
+          color: Colors.amberAccent,
+          size: 15,
         ),
       ),
     );
