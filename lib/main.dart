@@ -24,13 +24,13 @@ class OyuncuMetinleri {
   String get scoreLabel => isTr ? 'PUAN' : 'SCORE';
   String get missLabel => isTr ? 'ISKA' : 'MISS';
   String get livesLabel => isTr ? 'HAK' : 'LIVES';
-  String get stage3Label => isTr ? '3 Ağaç' : '3 Trees';
-  String get stage4Label => isTr ? '4 Ağaç' : '4 Trees';
   String get speedLabel => isTr ? 'Hız' : 'Speed';
   String get leaderboardBtn => isTr ? 'LEADERBOARD' : 'LEADERBOARD';
   String get rankLabel => isTr ? 'Genel Sıra' : 'Global Rank';
   String get top10Title =>
       isTr ? 'LEADERBOARD - İLK 10' : 'LEADERBOARD - TOP 10';
+
+  String treesLabel(int count) => isTr ? '$count Ağaç' : '$count Trees';
 
   String tierName(int tier) {
     if (isTr) {
@@ -488,11 +488,12 @@ class OyunEkrani extends StatefulWidget {
 class _OyunEkraniState extends State<OyunEkrani>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const int maxIska = 10;
-  static const int kademePuanAdimi = 1000;
-  static const int dortAgacEsikPuan = 4000; // 3 ağaçta 4 hız kademesi sonrası
+  static const int kademePuanAdimi = 1750; // 1500-2000 bandında kademe artışı
+  static const int agacDegisimPuanAdimi = 1100; // Ağaç sayısı sık değişmez
+  static const double agacDegisimMinSureSn = 32.0;
   static const int reklamHakPaketi = 3;
   static const int maxOyundaReklamHakki = 2;
-  static const int reklamCooldownSaniye = 600; // 10 dakika
+  static const int reklamCooldownSaniye = 600;
 
   static const String rekorKey = 'canopy_bunch_best_score_v1';
   static const String sesAyariKey = 'canopy_bunch_sound_enabled_v1';
@@ -510,7 +511,9 @@ class _OyunEkraniState extends State<OyunEkrani>
   int iska = 0;
   int kalanHak = 1;
 
-  bool dortAgacAktif = false;
+  int aktifAgacSayisi = 3;
+  int sonAgacDegisimPuani = 0;
+  double agacDegisimSureSayaci = 0.0;
   int oncekiHizKademesi = 1;
 
   bool oyunBitti = false;
@@ -532,7 +535,7 @@ class _OyunEkraniState extends State<OyunEkrani>
   int? aktifMaymunAgac;
   double maymunKalanSure = 0.0;
 
-  double firlatmaSayaci = 0.85;
+  double firlatmaSayaci = 0.65;
   int _nesneIdSayaci = 0;
   final List<DuserNesne> _nesneler = [];
 
@@ -544,25 +547,22 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   OyuncuMetinleri get t => widget.metinler;
 
-  int get aktifAgacSayisi => dortAgacAktif ? 4 : 3;
-
-  /// Etap içi 0..3999 arası puan her 1000 puanda bir kademe (1..4) ilerletir
+  /// Sadece puana bağlı 4 kademe (1: Yavaş, 2: Orta Hızlı, 3: Hızlı, 4: Süper Hızlı)
   int get aktifHizKademesi {
-    final etapPuani = dortAgacAktif ? max(0, puan - dortAgacEsikPuan) : puan;
-    return ((etapPuani ~/ kademePuanAdimi) + 1).clamp(1, 4);
+    return ((puan ~/ kademePuanAdimi) + 1).clamp(1, 4);
   }
 
-  /// Çok hızlı artmayan, kademe başına yumuşak düşüş/fırlatma çarpanı
+  /// Tüm hızlar %50 artırılmış çarpan; ağaç geçişinde sıfırlanmaz
   double get _zorlukCarpani {
-    final etapPuani = dortAgacAktif ? max(0, puan - dortAgacEsikPuan) : puan;
     final kademeIciOran =
-        ((etapPuani % kademePuanAdimi) / kademePuanAdimi).clamp(0.0, 1.0);
-    final kademeTaban = 0.85 + (aktifHizKademesi - 1) * 0.24;
-    return (kademeTaban + kademeIciOran * 0.16).clamp(0.85, 1.95);
+        ((puan % kademePuanAdimi) / kademePuanAdimi).clamp(0.0, 1.0);
+    final temelKademeHizi = 1.25 + (aktifHizKademesi - 1) * 0.36;
+    final puanIciArtis = kademeIciOran * 0.24;
+    return (temelKademeHizi + puanIciArtis) * 1.50;
   }
 
   double get _firlatmaAraligi {
-    return (1.65 / _zorlukCarpani).clamp(0.85, 1.95);
+    return (1.15 / _zorlukCarpani).clamp(0.32, 0.95);
   }
 
   int _muzPuani(int tier) {
@@ -683,18 +683,7 @@ class _OyunEkraniState extends State<OyunEkrani>
     await prefs.setInt(rekorKey, yeniRekor);
   }
 
-  void _etapVeKademeKontrolEt() {
-    if (!dortAgacAktif && puan >= dortAgacEsikPuan) {
-      dortAgacAktif = true;
-      oncekiHizKademesi = 1;
-      _bildirimGoster(
-        t.isTr ? '4. AĞAÇ AÇILDI! HIZ 1. KADEMEDE' : '4TH TREE UNLOCKED!',
-        Colors.lightGreenAccent,
-        sure: 1.05,
-      );
-      return;
-    }
-
+  void _kademeVeAgacKontrolEt() {
     final yeniKademe = aktifHizKademesi;
     if (yeniKademe != oncekiHizKademesi) {
       oncekiHizKademesi = yeniKademe;
@@ -702,6 +691,28 @@ class _OyunEkraniState extends State<OyunEkrani>
         '${t.speedLabel}: ${t.tierName(yeniKademe)}',
         Colors.amberAccent,
         sure: 0.95,
+      );
+    }
+
+    if (agacDegisimSureSayaci >= agacDegisimMinSureSn &&
+        (puan - sonAgacDegisimPuani) >= agacDegisimPuanAdimi) {
+      const secenekler = [3, 4, 5];
+      final farkliSecenekler =
+          secenekler.where((s) => s != aktifAgacSayisi).toList();
+      final yeniAgac = farkliSecenekler[_rnd.nextInt(farkliSecenekler.length)];
+
+      aktifAgacSayisi = yeniAgac;
+      sonAgacDegisimPuani = puan;
+      agacDegisimSureSayaci = 0.0;
+
+      if (aktifMaymunAgac != null && aktifMaymunAgac! >= aktifAgacSayisi) {
+        aktifMaymunAgac = 0;
+      }
+
+      _bildirimGoster(
+        t.treesLabel(aktifAgacSayisi),
+        Colors.lightGreenAccent,
+        sure: 0.9,
       );
     }
   }
@@ -732,6 +743,8 @@ class _OyunEkraniState extends State<OyunEkrani>
   }
 
   void _guncelle(double dt) {
+    agacDegisimSureSayaci += dt;
+
     if (maymunKalanSure > 0) {
       maymunKalanSure -= dt;
       if (maymunKalanSure <= 0) {
@@ -749,7 +762,7 @@ class _OyunEkraniState extends State<OyunEkrani>
     firlatmaSayaci -= dt;
     if (firlatmaSayaci <= 0) {
       _maymunVeNesneFirlat();
-      firlatmaSayaci = _firlatmaAraligi * (0.85 + _rnd.nextDouble() * 0.4);
+      firlatmaSayaci = _firlatmaAraligi * (0.82 + _rnd.nextDouble() * 0.36);
     }
 
     const double sepetY = 0.82;
@@ -759,7 +772,8 @@ class _OyunEkraniState extends State<OyunEkrani>
     final List<DuserNesne> kalacakNesneler = [];
 
     for (final nesne in _nesneler) {
-      nesne.vy += 0.062 * _zorlukCarpani * dt;
+      // Tüm düşüş ivmesi %50 artırılmış şekilde uygulanır
+      nesne.vy += 0.093 * _zorlukCarpani * dt;
       nesne.x = (nesne.x + nesne.vx * dt).clamp(0.06, 0.94);
       nesne.y += nesne.vy * dt;
       nesne.aci += nesne.donusHizi * dt;
@@ -783,7 +797,7 @@ class _OyunEkraniState extends State<OyunEkrani>
           yeniRekorKirildi = true;
           _rekoruKaydet(rekor);
         }
-        _etapVeKademeKontrolEt();
+        _kademeVeAgacKontrolEt();
         continue;
       }
 
@@ -821,19 +835,13 @@ class _OyunEkraniState extends State<OyunEkrani>
   void _maymunVeNesneFirlat() {
     final int secilenAgac = _rnd.nextInt(aktifAgacSayisi);
     aktifMaymunAgac = secilenAgac;
-    maymunKalanSure = 0.65;
+    maymunKalanSure = 0.55;
     _sesMotoru.maymunSesiCal();
 
     final double baslangicX = _agacMerkezX(secilenAgac);
-    final double hedefeEgilim = (oyuncuX - baslangicX) * 0.20;
-    final double rastgeleSapma = (_rnd.nextDouble() - 0.5) * 0.14;
+    final double hedefeEgilim = (oyuncuX - baslangicX) * 0.22;
+    final double rastgeleSapma = (_rnd.nextDouble() - 0.5) * 0.16;
 
-    // Meyve & çok nadir para bonus dağılımı:
-    // 0.00 - 0.015: +200 madeni para (çok nadir)
-    // 0.015 - 0.035: +100 madeni para (çok nadir)
-    // 0.035 - 0.085: Ananas (en nadir meyve)
-    // 0.085 - 0.225: Coconut (nadir meyve)
-    // 0.225 - 1.000: Muz (standart)
     final double zar = _rnd.nextDouble();
     final int tier = aktifHizKademesi;
     NesneTuru tur = NesneTuru.muz;
@@ -860,17 +868,17 @@ class _OyunEkraniState extends State<OyunEkrani>
         puanDegeri: puanDegeri,
         x: baslangicX,
         y: 0.28,
-        vx: (hedefeEgilim + rastgeleSapma).clamp(-0.20, 0.20),
-        vy: (0.19 + _rnd.nextDouble() * 0.06) * _zorlukCarpani,
+        vx: (hedefeEgilim + rastgeleSapma).clamp(-0.24, 0.24),
+        vy: (0.285 + _rnd.nextDouble() * 0.09) * _zorlukCarpani,
         aci: _rnd.nextDouble() * pi * 2,
-        donusHizi: (_rnd.nextBool() ? 1 : -1) * (2.6 + _rnd.nextDouble() * 2.5),
+        donusHizi: (_rnd.nextBool() ? 1 : -1) * (3.6 + _rnd.nextDouble() * 3.2),
       ),
     );
   }
 
   double _agacMerkezX(int index) {
-    const double solKenar = 0.15;
-    const double sagKenar = 0.85;
+    const double solKenar = 0.13;
+    const double sagKenar = 0.87;
     if (aktifAgacSayisi <= 1) return 0.5;
     return solKenar + (sagKenar - solKenar) * (index / (aktifAgacSayisi - 1));
   }
@@ -931,16 +939,16 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   List<LiderlikGirdisi> _top10Listesi() {
     const tabanSkorlar = [
-      ('JungleAce', 5400, Colors.amber),
-      ('Bananator', 4350, Colors.orangeAccent),
-      ('CanopyPro', 3620, Colors.lightGreenAccent),
-      ('LeafRunner', 2980, Colors.cyanAccent),
-      ('Treetop99', 2450, Colors.pinkAccent),
-      ('BasketKing', 1920, Colors.tealAccent),
-      ('RhythmMonkey', 1480, Colors.amberAccent),
-      ('TropikHiz', 1120, Colors.limeAccent),
-      ('OrmanKusu', 840, Colors.lightBlueAccent),
-      ('NovaCatch', 560, Colors.purpleAccent),
+      ('JungleAce', 6200, Colors.amber),
+      ('Bananator', 5150, Colors.orangeAccent),
+      ('CanopyPro', 4280, Colors.lightGreenAccent),
+      ('LeafRunner', 3540, Colors.cyanAccent),
+      ('Treetop99', 2890, Colors.pinkAccent),
+      ('BasketKing', 2240, Colors.tealAccent),
+      ('RhythmMonkey', 1760, Colors.amberAccent),
+      ('TropikHiz', 1320, Colors.limeAccent),
+      ('OrmanKusu', 940, Colors.lightBlueAccent),
+      ('NovaCatch', 620, Colors.purpleAccent),
     ];
 
     final liste = <LiderlikGirdisi>[
@@ -1013,14 +1021,16 @@ class _OyunEkraniState extends State<OyunEkrani>
       puan = 0;
       iska = 0;
       kalanHak = 1;
-      dortAgacAktif = false;
+      aktifAgacSayisi = 3;
+      sonAgacDegisimPuani = 0;
+      agacDegisimSureSayaci = 0.0;
       oncekiHizKademesi = 1;
       buOyundaReklamSayisi = 0;
       aktifCooldownUyari = null;
       oyuncuX = 0.5;
       aktifMaymunAgac = null;
       maymunKalanSure = 0;
-      firlatmaSayaci = 0.85;
+      firlatmaSayaci = 0.65;
       anlikBildirimMetni = null;
       _nesneler.clear();
       _sonFrameZamani = DateTime.now();
@@ -1030,7 +1040,7 @@ class _OyunEkraniState extends State<OyunEkrani>
   void _hareketEttir(double localX, double genislik) {
     if (_oyunAktifDegil || genislik <= 0) return;
     setState(() {
-      oyuncuX = (localX / genislik).clamp(0.15, 0.85);
+      oyuncuX = (localX / genislik).clamp(0.14, 0.86);
     });
   }
 
@@ -1161,7 +1171,7 @@ class _OyunEkraniState extends State<OyunEkrani>
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
-                                    '${dortAgacAktif ? t.stage4Label : t.stage3Label} • ${t.tierName(tier)}',
+                                    '${t.treesLabel(aktifAgacSayisi)} • ${t.tierName(tier)}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -1878,7 +1888,6 @@ class OrmanOyunuPainter extends CustomPainter {
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, bgPaint);
 
-    // Üst skorboard arkasını dolduran yoğun orman yaprakları
     final ustYaprakKoyu = Paint()..color = const Color(0xFF1E4634);
     final ustYaprakAcik = Paint()..color = const Color(0xFF2D6A4F);
     for (double x = -15; x <= size.width + 20; x += 42) {
@@ -1921,7 +1930,6 @@ class OrmanOyunuPainter extends CustomPainter {
 
   void _muzAgaciVeMaymunCiz(
       Canvas canvas, Size size, double cx, bool maymunCikti) {
-    // Skorboardun altında kalacak şekilde ağaç tepesi ve maymun aşağı çekildi
     final tepeY = size.height * 0.23;
     final govdeAltY = size.height * 0.90;
 
@@ -1933,7 +1941,7 @@ class OrmanOyunuPainter extends CustomPainter {
       final y1 = tepeY + k * katmanYukseklik;
       final y2 = y1 + katmanYukseklik * 1.12;
       final oran = k / katmanSayisi;
-      final yarimGenislik = 12.5 + oran * 5.5;
+      final yarimGenislik = 11.5 + oran * 5.0;
 
       final govdeRenk = k.isEven
           ? const Color(0xFF6B8E23)
@@ -1975,10 +1983,10 @@ class OrmanOyunuPainter extends CustomPainter {
       canvas.restore();
     }
 
-    muzYapraciCiz(-0.65, 48, const Color(0xFF2D6A4F));
-    muzYapraciCiz(-pi + 0.65, 48, const Color(0xFF2D6A4F));
-    muzYapraciCiz(-0.28, 54, const Color(0xFF40916C));
-    muzYapraciCiz(-pi + 0.28, 54, const Color(0xFF40916C));
+    muzYapraciCiz(-0.65, 44, const Color(0xFF2D6A4F));
+    muzYapraciCiz(-pi + 0.65, 44, const Color(0xFF2D6A4F));
+    muzYapraciCiz(-0.28, 50, const Color(0xFF40916C));
+    muzYapraciCiz(-pi + 0.28, 50, const Color(0xFF40916C));
 
     if (maymunCikti) {
       final maymunY = tepeY + 38;
@@ -1989,81 +1997,81 @@ class OrmanOyunuPainter extends CustomPainter {
       final tenGolge = Paint()..color = const Color(0xFFBA8456);
 
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY + 17), width: 42, height: 20),
+        Rect.fromCenter(center: Offset(cx, maymunY + 17), width: 40, height: 19),
         kurkOrta,
       );
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY + 18), width: 20, height: 14),
+        Rect.fromCenter(center: Offset(cx, maymunY + 18), width: 19, height: 13),
         tenGolge,
       );
 
       for (final yon in [-1.0, 1.0]) {
-        final kulakMerkez = Offset(cx + yon * 23, maymunY - 1);
-        canvas.drawCircle(kulakMerkez, 10.5, kurkKoyu);
-        canvas.drawCircle(kulakMerkez, 7.0, tenRengi);
+        final kulakMerkez = Offset(cx + yon * 22, maymunY - 1);
+        canvas.drawCircle(kulakMerkez, 10.0, kurkKoyu);
+        canvas.drawCircle(kulakMerkez, 6.6, tenRengi);
       }
 
       for (final yon in [-1.0, 1.0]) {
         canvas.drawOval(
           Rect.fromCenter(
-              center: Offset(cx + yon * 17, maymunY + 3), width: 13, height: 17),
+              center: Offset(cx + yon * 16, maymunY + 3), width: 12, height: 16),
           kurkAcik,
         );
       }
 
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY - 1), width: 40, height: 37),
+        Rect.fromCenter(center: Offset(cx, maymunY - 1), width: 38, height: 35),
         kurkOrta,
       );
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, maymunY - 17), width: 17, height: 8),
+        Rect.fromCenter(center: Offset(cx, maymunY - 16), width: 16, height: 8),
         kurkKoyu,
       );
 
       canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(cx - 6.5, maymunY - 2.5), width: 13, height: 12),
+            center: Offset(cx - 6.0, maymunY - 2.5), width: 12, height: 11),
         tenRengi,
       );
       canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(cx + 6.5, maymunY - 2.5), width: 13, height: 12),
+            center: Offset(cx + 6.0, maymunY - 2.5), width: 12, height: 11),
         tenRengi,
       );
       canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(cx, maymunY + 6.0), width: 22, height: 15),
+            center: Offset(cx, maymunY + 5.5), width: 21, height: 14),
         tenRengi,
       );
 
       final gozPaint = Paint()..color = const Color(0xFF140D09);
       final parlaklikPaint = Paint()..color = Colors.white;
       for (final yon in [-1.0, 1.0]) {
-        final gx = cx + yon * 6.5;
+        final gx = cx + yon * 6.0;
         final gy = maymunY - 2.5;
-        canvas.drawCircle(Offset(gx, gy), 3.4, gozPaint);
-        canvas.drawCircle(Offset(gx + 1.0, gy - 1.0), 1.1, parlaklikPaint);
+        canvas.drawCircle(Offset(gx, gy), 3.2, gozPaint);
+        canvas.drawCircle(Offset(gx + 1.0, gy - 1.0), 1.0, parlaklikPaint);
       }
 
-      canvas.drawCircle(Offset(cx - 2.8, maymunY + 4.2), 1.5, tenGolge);
-      canvas.drawCircle(Offset(cx + 2.8, maymunY + 4.2), 1.5, tenGolge);
+      canvas.drawCircle(Offset(cx - 2.6, maymunY + 4.0), 1.4, tenGolge);
+      canvas.drawCircle(Offset(cx + 2.6, maymunY + 4.0), 1.4, tenGolge);
 
       canvas.drawArc(
-        Rect.fromCenter(center: Offset(cx, maymunY + 8.0), width: 12, height: 7),
+        Rect.fromCenter(center: Offset(cx, maymunY + 7.5), width: 11, height: 6.5),
         0.18,
         pi - 0.36,
         false,
         Paint()
           ..color = const Color(0xFF3E2723)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8,
+          ..strokeWidth = 1.7,
       );
     }
 
-    muzYapraciCiz(0.42, 50, const Color(0xFF52B788));
-    muzYapraciCiz(pi - 0.42, 50, const Color(0xFF52B788));
-    muzYapraciCiz(0.15, 42, const Color(0xFF74C69D));
-    muzYapraciCiz(pi - 0.15, 42, const Color(0xFF74C69D));
+    muzYapraciCiz(0.42, 46, const Color(0xFF52B788));
+    muzYapraciCiz(pi - 0.42, 46, const Color(0xFF52B788));
+    muzYapraciCiz(0.15, 38, const Color(0xFF74C69D));
+    muzYapraciCiz(pi - 0.15, 38, const Color(0xFF74C69D));
   }
 
   void _muzuCiz(Canvas canvas, Size size, DuserNesne nesne) {
@@ -2099,7 +2107,6 @@ class OrmanOyunuPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// Gerçeğe yakın lifli kahverengi Hindistan cevizi (Coconut)
   void _coconutCiz(Canvas canvas, Size size, DuserNesne nesne) {
     canvas.save();
     canvas.translate(nesne.x * size.width, nesne.y * size.height);
@@ -2112,7 +2119,6 @@ class OrmanOyunuPainter extends CustomPainter {
       Paint()..color = const Color(0xFF4E2A14),
     );
 
-    // Lifli doku çizgileri
     final lifPaint = Paint()
       ..color = const Color(0xFF7B4826).withOpacity(0.75)
       ..style = PaintingStyle.stroke
@@ -2132,13 +2138,11 @@ class OrmanOyunuPainter extends CustomPainter {
       lifPaint,
     );
 
-    // Üç tipik Hindistan cevizi gözü
     final gozPaint = Paint()..color = const Color(0xFF2B1508);
     canvas.drawCircle(const Offset(-4, -7), 1.8, gozPaint);
     canvas.drawCircle(const Offset(4, -7), 1.8, gozPaint);
     canvas.drawCircle(const Offset(0, -3.5), 1.9, gozPaint);
 
-    // Dış kontur
     canvas.drawOval(
       kabukRect,
       Paint()
@@ -2150,14 +2154,12 @@ class OrmanOyunuPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// Baklava kabuklu ve yeşil taçlı Ananas
   void _ananasCiz(Canvas canvas, Size size, DuserNesne nesne) {
     canvas.save();
     canvas.translate(nesne.x * size.width, nesne.y * size.height);
     canvas.rotate(nesne.aci);
     canvas.scale(1.32);
 
-    // Yeşil yaprak tacı (üst)
     final yaprakKoyu = Paint()..color = const Color(0xFF2E7D32);
     final yaprakAcik = Paint()..color = const Color(0xFF66BB6A);
 
@@ -2175,7 +2177,6 @@ class OrmanOyunuPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // Altın-turuncu ananas gövdesi
     final govdeRect =
         Rect.fromCenter(center: const Offset(0, 3), width: 24, height: 28);
     canvas.drawOval(
@@ -2183,7 +2184,6 @@ class OrmanOyunuPainter extends CustomPainter {
       Paint()..color = const Color(0xFFF39C12),
     );
 
-    // Çapraz baklava desen çizgileri
     canvas.save();
     canvas.clipPath(Path()..addOval(govdeRect));
     final desenPaint = Paint()
@@ -2215,7 +2215,6 @@ class OrmanOyunuPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// Yuvarlak altın madeni para bonus (+100 / +200)
   void _madeniParaCiz(Canvas canvas, Size size, DuserNesne nesne) {
     canvas.save();
     canvas.translate(nesne.x * size.width, nesne.y * size.height);
@@ -2260,7 +2259,6 @@ class OrmanOyunuPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// Tek eliyle başının üstündeki eliptik dokulu sepeti tutan karakter
   void _sepetliKarakteriCiz(Canvas canvas, Size size, double cx) {
     final zeminY = size.height * 0.91;
     const double olcek = 1.38;
@@ -2269,7 +2267,6 @@ class OrmanOyunuPainter extends CustomPainter {
     canvas.translate(cx, zeminY);
     canvas.scale(olcek);
 
-    // Bacaklar
     final pantolonPaint = Paint()..color = const Color(0xFF264653);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -2286,7 +2283,6 @@ class OrmanOyunuPainter extends CustomPainter {
       pantolonPaint,
     );
 
-    // Gövde
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         const Rect.fromLTWH(-16, -49, 32, 31),
@@ -2295,7 +2291,6 @@ class OrmanOyunuPainter extends CustomPainter {
       Paint()..color = const Color(0xFF1D3557),
     );
 
-    // Boşta kalan sol kol
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         const Rect.fromLTWH(-22, -45, 7, 18),
@@ -2304,7 +2299,6 @@ class OrmanOyunuPainter extends CustomPainter {
       Paint()..color = const Color(0xFFF1C27D),
     );
 
-    // Tek el yukarı uzanarak başın üstündeki sepeti tutuyor
     final kolPath = Path()
       ..moveTo(12, -44)
       ..quadraticBezierTo(18, -62, 10, -76);
@@ -2322,7 +2316,6 @@ class OrmanOyunuPainter extends CustomPainter {
       Paint()..color = const Color(0xFFF1C27D),
     );
 
-    // Baş ve yüz
     canvas.drawCircle(
         const Offset(0, -61), 15, Paint()..color = const Color(0xFFF1C27D));
     canvas.drawCircle(
@@ -2340,7 +2333,6 @@ class OrmanOyunuPainter extends CustomPainter {
         ..strokeWidth = 1.4,
     );
 
-    // Eliptik formda gerçek hasır dokulu sepet
     final sepetMerkez = const Offset(0, -86);
     final sepetRect =
         Rect.fromCenter(center: sepetMerkez, width: 64, height: 28);
@@ -2384,7 +2376,6 @@ class OrmanOyunuPainter extends CustomPainter {
 
     canvas.restore();
 
-    // Eliptik dış kenar ve iç ağız halkası
     canvas.drawOval(
       sepetRect,
       Paint()
