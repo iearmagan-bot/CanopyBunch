@@ -22,14 +22,12 @@ class OyuncuMetinleri {
   String get appTitle => 'CanopyBunch';
   String get bestLabel => isTr ? 'REKOR' : 'BEST';
   String get scoreLabel => isTr ? 'PUAN' : 'SCORE';
-  String get missLabel => isTr ? 'ISKA' : 'MISS';
   String get leaderboardBtn => isTr ? 'LEADERBOARD' : 'LEADERBOARD';
   String get rankLabel => isTr ? 'Genel Sıra' : 'Global Rank';
   String get top10Title =>
       isTr ? 'LEADERBOARD - İLK 10' : 'LEADERBOARD - TOP 10';
 
-  String missToast(int miss, int maxMiss) =>
-      isTr ? 'ISKA! ($miss/$maxMiss)' : 'MISS! ($miss/$maxMiss)';
+  String missToast() => isTr ? 'ISKA! (-1)' : 'MISS! (-1)';
 
   String get settingsTitle => isTr ? 'Ayarlar' : 'Settings';
   String get soundToggleLabel => isTr ? 'Ses & Müzik' : 'Sound & Music';
@@ -56,8 +54,8 @@ class OyuncuMetinleri {
       : 'WATCH AD (+3 LIVES • $kalanAdHak/2)';
 
   String adLimitCooldownMsg(String mmss) => isTr
-      ? 'Bu oyunda 2 reklam hakkı doldu. Yeni reklam için kalan süre: $mmss'
-      : '2 ad claims reached in this game. Next ad available in: $mmss';
+      ? 'Reklam hakkı doldu. Bekleme süresi: $mmss'
+      : 'Ad limit reached. Cooldown remaining: $mmss';
 
   String get playAgain => isTr ? 'YENİDEN BAŞLA' : 'PLAY AGAIN';
 }
@@ -458,13 +456,14 @@ class OyunEkrani extends StatefulWidget {
 
 class _OyunEkraniState extends State<OyunEkrani>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  static const int maxIska = 3;
+  static const int baslangicHakki = 5;
+  static const int reklamHakPaketi = 3;
+  static const int maxOyundaReklamHakki = 2;
+  static const int reklamCooldownSaniye = 600; // 10 dakika
+
   static const int kademePuanAdimi = 1750;
   static const int agacDegisimPuanAdimi = 1100;
   static const double agacDegisimMinSureSn = 32.0;
-  static const int reklamHakPaketi = 3;
-  static const int maxOyundaReklamHakki = 2;
-  static const int reklamCooldownSaniye = 600;
 
   static const String rekorKey = 'canopy_bunch_best_score_v1';
   static const String sesAyariKey = 'canopy_bunch_sound_enabled_v1';
@@ -479,8 +478,7 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   int puan = 0;
   int rekor = 0;
-  int iska = 0;
-  int kalanHak = 1;
+  int kalanHak = baslangicHakki;
 
   int aktifAgacSayisi = 3;
   int sonAgacDegisimPuani = 0;
@@ -502,7 +500,7 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   int buOyundaReklamSayisi = 0;
   DateTime? reklamCooldownBitisZamani;
-  String? aktifCooldownUyari;
+  bool cooldownMesajGosteriliyor = false;
 
   double oyuncuX = 0.5;
 
@@ -608,12 +606,11 @@ class _OyunEkraniState extends State<OyunEkrani>
         if (kalan.isNegative || kalan.inSeconds <= 0) {
           setState(() {
             reklamCooldownBitisZamani = null;
-            aktifCooldownUyari = null;
+            cooldownMesajGosteriliyor = false;
+            buOyundaReklamSayisi = 0;
           });
-        } else if (aktifCooldownUyari != null) {
-          setState(() {
-            aktifCooldownUyari = t.adLimitCooldownMsg(_mmssFormat(kalan));
-          });
+        } else if (cooldownMesajGosteriliyor) {
+          setState(() {});
         }
       }
     });
@@ -789,20 +786,14 @@ class _OyunEkraniState extends State<OyunEkrani>
         if (nesne.tur == NesneTuru.muz ||
             nesne.tur == NesneTuru.coconut ||
             nesne.tur == NesneTuru.ananas) {
-          iska += 1;
-          _bildirimGoster(t.missToast(iska, maxIska), Colors.redAccent.shade100,
-              sure: 0.7);
+          kalanHak = max(0, kalanHak - 1);
+          _bildirimGoster(t.missToast(), Colors.redAccent.shade100, sure: 0.7);
           _sesMotoru.iskaSesiCal();
 
-          if (iska >= maxIska) {
-            kalanHak = max(0, kalanHak - 1);
-            if (kalanHak <= 0) {
-              oyunBitti = true;
-              oyunDuraklatildi = false;
-              return;
-            } else {
-              iska = 0;
-            }
+          if (kalanHak <= 0) {
+            oyunBitti = true;
+            oyunDuraklatildi = false;
+            return;
           }
         }
         continue;
@@ -868,37 +859,30 @@ class _OyunEkraniState extends State<OyunEkrani>
   }
 
   void _reklamIzleHakAl() {
-    if (reklamCooldownBitisZamani != null &&
-        DateTime.now().isBefore(reklamCooldownBitisZamani!)) {
-      final kalan = reklamCooldownBitisZamani!.difference(DateTime.now());
+    final now = DateTime.now();
+
+    if (reklamCooldownBitisZamani != null && now.isBefore(reklamCooldownBitisZamani!)) {
       setState(() {
-        aktifCooldownUyari = t.adLimitCooldownMsg(_mmssFormat(kalan));
+        cooldownMesajGosteriliyor = true;
       });
       return;
     }
 
     if (buOyundaReklamSayisi >= maxOyundaReklamHakki) {
-      final bitis =
-          DateTime.now().add(const Duration(seconds: reklamCooldownSaniye));
       setState(() {
-        reklamCooldownBitisZamani = bitis;
-        aktifCooldownUyari = t.adLimitCooldownMsg(
-            _mmssFormat(const Duration(seconds: reklamCooldownSaniye)));
+        reklamCooldownBitisZamani =
+            now.add(const Duration(seconds: reklamCooldownSaniye));
+        cooldownMesajGosteriliyor = true;
       });
       return;
     }
 
     setState(() {
       buOyundaReklamSayisi += 1;
-      kalanHak += reklamHakPaketi;
-      iska = 0;
+      kalanHak = reklamHakPaketi; // Kaldığı yerden +3 hak ile devam
       oyunBitti = false;
-      aktifCooldownUyari = null;
-      _nesneler.clear();
-      if (buOyundaReklamSayisi >= maxOyundaReklamHakki) {
-        reklamCooldownBitisZamani =
-            DateTime.now().add(const Duration(seconds: reklamCooldownSaniye));
-      }
+      cooldownMesajGosteriliyor = false;
+      anlikBildirimMetni = null;
       _geriSayimBaslat();
     });
   }
@@ -1004,14 +988,13 @@ class _OyunEkraniState extends State<OyunEkrani>
       liderlikAcik = false;
       yeniRekorKirildi = false;
       puan = 0;
-      iska = 0;
-      kalanHak = 1;
+      kalanHak = baslangicHakki;
       aktifAgacSayisi = 3;
       sonAgacDegisimPuani = 0;
       agacDegisimSureSayaci = 0.0;
       oncekiHizKademesi = 1;
       buOyundaReklamSayisi = 0;
-      aktifCooldownUyari = null;
+      cooldownMesajGosteriliyor = false;
       oyuncuX = 0.5;
       aktifMaymunAgac = null;
       maymunKalanSure = 0;
@@ -1596,6 +1579,7 @@ class _OyunEkraniState extends State<OyunEkrani>
     final kalanSure = cooldownAktif
         ? reklamCooldownBitisZamani!.difference(DateTime.now())
         : Duration.zero;
+    final mesajGoster = cooldownMesajGosteriliyor && cooldownAktif;
 
     return Container(
       color: Colors.black.withOpacity(0.85),
@@ -1663,7 +1647,7 @@ class _OyunEkraniState extends State<OyunEkrani>
                       ),
                     ),
                   ),
-                  if (cooldownAktif || aktifCooldownUyari != null) ...[
+                  if (mesajGoster) ...[
                     const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
@@ -1674,13 +1658,11 @@ class _OyunEkraniState extends State<OyunEkrani>
                         border: Border.all(color: Colors.redAccent),
                       ),
                       child: Text(
-                        cooldownAktif
-                            ? t.adLimitCooldownMsg(_mmssFormat(kalanSure))
-                            : aktifCooldownUyari!,
+                        t.adLimitCooldownMsg(_mmssFormat(kalanSure)),
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
