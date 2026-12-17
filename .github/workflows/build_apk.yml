@@ -34,15 +34,31 @@ jobs:
 
       - name: Ensure Internet permission and AdMob App ID in AndroidManifest.xml
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ]; then
-            if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
-              sed -i 's/<manifest/<manifest xmlns:tools="http:\/\/schemas.android.com\/tools">\n    <uses-permission android:name="android.permission.INTERNET" \/>/' "$MANIFEST"
-            fi
-            if ! grep -q "com.google.android.gms.ads.APPLICATION_ID" "$MANIFEST"; then
-              sed -i 's/<\/application>/        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" \/>\n    <\/application>/' "$MANIFEST"
-            fi
-          fi
+          python3 - << 'EOF'
+          from pathlib import Path
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if not manifest_path.exists():
+              raise SystemExit(0)
+
+          content = manifest_path.read_text(encoding="utf-8")
+
+          if "android.permission.INTERNET" not in content:
+              perm_line = '    <uses-permission android:name="android.permission.INTERNET" />\n'
+              if "<application" in content:
+                  content = content.replace("<application", perm_line + "<application", 1)
+
+          admob_tag = (
+              '        <meta-data\n'
+              '            android:name="com.google.android.gms.ads.APPLICATION_ID"\n'
+              '            android:value="ca-app-pub-3940256099942544~3347511713" />\n'
+          )
+          if "com.google.android.gms.ads.APPLICATION_ID" not in content:
+              if "</application>" in content:
+                  content = content.replace("</application>", admob_tag + "    </application>", 1)
+
+          manifest_path.write_text(content, encoding="utf-8")
+          EOF
 
       - name: Install packages
         run: flutter pub get
