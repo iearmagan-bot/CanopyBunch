@@ -3,14 +3,93 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await MobileAds.instance.initialize();
   runApp(const CanopyBunchApp());
 }
 
 enum NesneTuru { muz, coconut, ananas, para100, para200 }
+
+class AdMobYapilandirma {
+  // Yayina alirken kendi AdMob Rewarded Ad Unit ID degerinle degistir.
+  static const String rewardedAdUnitId =
+      'ca-app-pub-3940256099942544/5224354917';
+}
+
+class OdulluReklamYoneticisi {
+  RewardedAd? _rewardedAd;
+  bool _yukleniyor = false;
+
+  bool get reklamHazir => _rewardedAd != null;
+
+  void reklamYukle({VoidCallback? onHazir}) {
+    if (_yukleniyor || _rewardedAd != null) return;
+    _yukleniyor = true;
+
+    RewardedAd.load(
+      adUnitId: AdMobYapilandirma.rewardedAdUnitId,
+      request: const AdRequest(),
+      rewardedAdLoadCallback: RewardedAdLoadCallback(
+        onAdLoaded: (RewardedAd ad) {
+          _yukleniyor = false;
+          _rewardedAd = ad;
+          onHazir?.call();
+        },
+        onAdFailedToLoad: (LoadAdError error) {
+          _yukleniyor = false;
+          _rewardedAd = null;
+        },
+      ),
+    );
+  }
+
+  Future<bool> reklamGosterVeOdulAl() async {
+    if (_rewardedAd == null) {
+      reklamYukle();
+      return false;
+    }
+
+    final ad = _rewardedAd!;
+    _rewardedAd = null;
+    final completer = Completer<bool>();
+    bool odulKazanildi = false;
+
+    ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (RewardedAd dismissedAd) {
+        dismissedAd.dispose();
+        reklamYukle();
+        if (!completer.isCompleted) {
+          completer.complete(odulKazanildi);
+        }
+      },
+      onAdFailedToShowFullScreenContent:
+          (RewardedAd failedAd, AdError error) {
+        failedAd.dispose();
+        reklamYukle();
+        if (!completer.isCompleted) {
+          completer.complete(false);
+        }
+      },
+    );
+
+    await ad.show(
+      onUserEarnedReward: (AdWithoutView adView, RewardItem rewardItem) {
+        odulKazanildi = true;
+      },
+    );
+
+    return completer.future;
+  }
+
+  void kapat() {
+    _rewardedAd?.dispose();
+    _rewardedAd = null;
+  }
+}
 
 class OyuncuMetinleri {
   final Locale locale;
@@ -22,7 +101,6 @@ class OyuncuMetinleri {
   String get appTitle => 'CanopyBunch';
   String get bestLabel => isTr ? 'REKOR' : 'BEST';
   String get scoreLabel => isTr ? 'PUAN' : 'SCORE';
-  String get leaderboardBtn => isTr ? 'LEADERBOARD' : 'LEADERBOARD';
   String get rankLabel => isTr ? 'Genel Sıra' : 'Global Rank';
   String get top10Title =>
       isTr ? 'LEADERBOARD - İLK 10' : 'LEADERBOARD - TOP 10';
@@ -34,10 +112,14 @@ class OyuncuMetinleri {
   String get soundOn => isTr ? 'Açık' : 'On';
   String get soundOff => isTr ? 'Kapalı' : 'Off';
   String get googleProfileTitle =>
-      isTr ? 'Google Oyuncu Profili' : 'Google Player Profile';
+      isTr ? 'Oyuncu Profili' : 'Player Profile';
   String get signInGoogle =>
-      isTr ? 'Google ile Bağlan' : 'Connect Google Profile';
+      isTr ? 'Profil Oluştur / Bağla' : 'Create / Connect Profile';
   String get connectedGoogle => isTr ? 'Bağlı' : 'Connected';
+  String get editProfileBtn => isTr ? 'Adı Düzenle' : 'Edit Name';
+  String get editProfileDialogTitle =>
+      isTr ? 'Oyuncu Adı' : 'Player Name';
+  String get saveBtn => isTr ? 'Kaydet' : 'Save';
   String get closeBtn => isTr ? 'Kapat' : 'Close';
 
   String get pausedTitle => isTr ? 'OYUN DURAKLATILDI' : 'GAME PAUSED';
@@ -49,13 +131,21 @@ class OyuncuMetinleri {
   String get yourScore => isTr ? 'Puanın' : 'Your Score';
   String get bestScore => isTr ? 'Rekor' : 'Best';
 
-  String watchAdForLives(int kalanAdHak) => isTr
-      ? 'REKLAM İZLE (+3 HAK • $kalanAdHak/2)'
-      : 'WATCH AD (+3 LIVES • $kalanAdHak/2)';
+  String watchAdForLives(int kalanAdHak, bool hazir) => isTr
+      ? (hazir
+          ? 'REKLAM İZLE (+3 HAK • $kalanAdHak/2)'
+          : 'REKLAM HAZIRLANIYOR (+3 HAK • $kalanAdHak/2)')
+      : (hazir
+          ? 'WATCH AD (+3 LIVES • $kalanAdHak/2)'
+          : 'LOADING AD (+3 LIVES • $kalanAdHak/2)');
 
   String adLimitCooldownMsg(String mmss) => isTr
       ? 'Reklam hakkı doldu. Bekleme süresi: $mmss'
       : 'Ad limit reached. Cooldown remaining: $mmss';
+
+  String adNotReadyMsg() => isTr
+      ? 'Reklam şu an yükleniyor, lütfen tekrar dene.'
+      : 'Ad is loading, please try again.';
 
   String get playAgain => isTr ? 'YENİDEN BAŞLA' : 'PLAY AGAIN';
 }
@@ -467,11 +557,12 @@ class _OyunEkraniState extends State<OyunEkrani>
 
   static const String rekorKey = 'canopy_bunch_best_score_v1';
   static const String sesAyariKey = 'canopy_bunch_sound_enabled_v1';
-  static const String googleBagliKey = 'canopy_bunch_google_connected_v1';
-  static const String googleAdKey = 'canopy_bunch_google_player_name_v1';
+  static const String profilBagliKey = 'canopy_bunch_profile_connected_v1';
+  static const String profilAdKey = 'canopy_bunch_profile_name_v1';
 
   final Random _rnd = Random();
   final OrmanSesMotoru _sesMotoru = OrmanSesMotoru();
+  final OdulluReklamYoneticisi _reklamYoneticisi = OdulluReklamYoneticisi();
 
   late final AnimationController _gameLoopController;
   DateTime? _sonFrameZamani;
@@ -495,10 +586,12 @@ class _OyunEkraniState extends State<OyunEkrani>
   bool yeniRekorKirildi = false;
   bool sesAcik = true;
 
-  bool googleBagli = false;
-  String googleOyuncuAdi = 'Google Player';
+  bool profilBagli = false;
+  String oyuncuAdi = 'CanopyPlayer';
 
   int buOyundaReklamSayisi = 0;
+  bool reklamGosteriliyor = false;
+  String? reklamHataMesaji;
   DateTime? reklamCooldownBitisZamani;
   bool cooldownMesajGosteriliyor = false;
 
@@ -593,6 +686,12 @@ class _OyunEkraniState extends State<OyunEkrani>
     WidgetsBinding.instance.addObserver(this);
     _kayitliVerileriYukle();
 
+    _reklamYoneticisi.reklamYukle(
+      onHazir: () {
+        if (mounted) setState(() {});
+      },
+    );
+
     _gameLoopController = AnimationController(
       vsync: this,
       duration: const Duration(days: 1),
@@ -616,35 +715,121 @@ class _OyunEkraniState extends State<OyunEkrani>
     });
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _sesMotoru.muzigiDurdur();
+    } else if (state == AppLifecycleState.resumed && sesAcik) {
+      _sesMotoru.muzigiBaslat();
+    }
+  }
+
   Future<void> _kayitliVerileriYukle() async {
     final prefs = await SharedPreferences.getInstance();
     final kayitliSes = prefs.getBool(sesAyariKey) ?? true;
     final kayitliRekor = prefs.getInt(rekorKey) ?? 0;
-    final bagli = prefs.getBool(googleBagliKey) ?? false;
-    final ad = prefs.getString(googleAdKey) ?? 'Google Player';
+    final bagli = prefs.getBool(profilBagliKey) ?? false;
+    final ad = prefs.getString(profilAdKey) ?? 'CanopyPlayer';
 
     if (!mounted) return;
     setState(() {
       rekor = kayitliRekor;
       sesAcik = kayitliSes;
-      googleBagli = bagli;
-      googleOyuncuAdi = ad;
+      profilBagli = bagli;
+      oyuncuAdi = ad;
     });
 
     await _sesMotoru.hazirla(kayitliSes);
   }
 
-  Future<void> _googleProfilBagla() async {
+  Future<void> _profilBagla() async {
     final prefs = await SharedPreferences.getInstance();
-    final yeniAd = 'Player_${100 + rekor % 900}';
-    await prefs.setBool(googleBagliKey, true);
-    await prefs.setString(googleAdKey, yeniAd);
+    final yeniAd = profilBagli ? oyuncuAdi : 'Player_${100 + rekor % 900}';
+    await prefs.setBool(profilBagliKey, true);
+    await prefs.setString(profilAdKey, yeniAd);
 
     if (!mounted) return;
     setState(() {
-      googleBagli = true;
-      googleOyuncuAdi = yeniAd;
+      profilBagli = true;
+      oyuncuAdi = yeniAd;
     });
+  }
+
+  Future<void> _profilAdiKaydet(String yeniAd) async {
+    final temizAd = yeniAd.trim();
+    if (temizAd.isEmpty) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(profilBagliKey, true);
+    await prefs.setString(profilAdKey, temizAd);
+
+    if (!mounted) return;
+    setState(() {
+      profilBagli = true;
+      oyuncuAdi = temizAd;
+    });
+  }
+
+  Future<void> _profilAdiDuzenleDialog() async {
+    final controller = TextEditingController(text: oyuncuAdi);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF16241B),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Colors.amberAccent, width: 1.5),
+          ),
+          title: Text(
+            t.editProfileDialogTitle,
+            style: const TextStyle(
+              color: Colors.amberAccent,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          content: TextField(
+            controller: controller,
+            maxLength: 20,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(
+              counterStyle: TextStyle(color: Colors.white54),
+              enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: Colors.white38),
+              ),
+              focusedBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: Colors.amberAccent),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(
+                t.closeBtn,
+                style: const TextStyle(color: Colors.white70),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                _profilAdiKaydet(controller.text);
+                Navigator.of(ctx).pop();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.amberAccent,
+                foregroundColor: Colors.black,
+              ),
+              child: Text(
+                t.saveBtn,
+                style: const TextStyle(fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
   }
 
   Future<void> _sesAyariniDegistir(bool yeniDurum) async {
@@ -858,12 +1043,15 @@ class _OyunEkraniState extends State<OyunEkrani>
     return solKenar + (sagKenar - solKenar) * (index / (aktifAgacSayisi - 1));
   }
 
-  void _reklamIzleHakAl() {
+  Future<void> _reklamIzleHakAl() async {
+    if (reklamGosteriliyor) return;
     final now = DateTime.now();
 
-    if (reklamCooldownBitisZamani != null && now.isBefore(reklamCooldownBitisZamani!)) {
+    if (reklamCooldownBitisZamani != null &&
+        now.isBefore(reklamCooldownBitisZamani!)) {
       setState(() {
         cooldownMesajGosteriliyor = true;
+        reklamHataMesaji = null;
       });
       return;
     }
@@ -873,17 +1061,48 @@ class _OyunEkraniState extends State<OyunEkrani>
         reklamCooldownBitisZamani =
             now.add(const Duration(seconds: reklamCooldownSaniye));
         cooldownMesajGosteriliyor = true;
+        reklamHataMesaji = null;
+      });
+      return;
+    }
+
+    if (!_reklamYoneticisi.reklamHazir) {
+      _reklamYoneticisi.reklamYukle(
+        onHazir: () {
+          if (mounted) setState(() {});
+        },
+      );
+      setState(() {
+        reklamHataMesaji = t.adNotReadyMsg();
       });
       return;
     }
 
     setState(() {
-      buOyundaReklamSayisi += 1;
-      kalanHak = reklamHakPaketi; // Kaldığı yerden +3 hak ile devam
-      oyunBitti = false;
-      cooldownMesajGosteriliyor = false;
-      anlikBildirimMetni = null;
-      _geriSayimBaslat();
+      reklamGosteriliyor = true;
+      reklamHataMesaji = null;
+    });
+
+    await _sesMotoru.muzigiDurdur();
+    final odulAlindi = await _reklamYoneticisi.reklamGosterVeOdulAl();
+    if (sesAcik) {
+      await _sesMotoru.muzigiBaslat();
+    }
+
+    if (!mounted) return;
+    setState(() {
+      reklamGosteriliyor = false;
+      if (odulAlindi) {
+        buOyundaReklamSayisi += 1;
+        kalanHak = reklamHakPaketi;
+        oyunBitti = false;
+        cooldownMesajGosteriliyor = false;
+        reklamHataMesaji = null;
+        anlikBildirimMetni = null;
+        _geriSayimBaslat();
+      } else {
+        reklamHataMesaji = t.adNotReadyMsg();
+      }
     });
   }
 
@@ -929,7 +1148,7 @@ class _OyunEkraniState extends State<OyunEkrani>
           renk: tabanSkorlar[i].$3,
         ),
       LiderlikGirdisi(
-        ad: googleBagli ? googleOyuncuAdi : (t.isTr ? 'Sen' : 'You'),
+        ad: profilBagli ? oyuncuAdi : (t.isTr ? 'Sen' : 'You'),
         puan: rekor,
         ben: true,
         renk: Colors.amberAccent,
@@ -995,6 +1214,7 @@ class _OyunEkraniState extends State<OyunEkrani>
       oncekiHizKademesi = 1;
       buOyundaReklamSayisi = 0;
       cooldownMesajGosteriliyor = false;
+      reklamHataMesaji = null;
       oyuncuX = 0.5;
       aktifMaymunAgac = null;
       maymunKalanSure = 0;
@@ -1017,6 +1237,7 @@ class _OyunEkraniState extends State<OyunEkrani>
     WidgetsBinding.instance.removeObserver(this);
     _uiSayacTimer?.cancel();
     _gameLoopController.dispose();
+    _reklamYoneticisi.kapat();
     _sesMotoru.kapat();
     super.dispose();
   }
@@ -1386,39 +1607,65 @@ class _OyunEkraniState extends State<OyunEkrani>
                   color: Colors.black38,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          t.googleProfileTitle,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11.5,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                t.googleProfileTitle,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                              Text(
+                                profilBagli ? oyuncuAdi : t.signInGoogle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        Text(
-                          googleBagli ? googleOyuncuAdi : t.signInGoogle,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: profilBagli ? null : _profilBagla,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.lightGreenAccent,
+                            foregroundColor: Colors.black,
+                          ),
+                          child: Text(
+                            profilBagli ? t.connectedGoogle : t.signInGoogle,
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.bold),
                           ),
                         ),
                       ],
                     ),
-                    ElevatedButton(
-                      onPressed: googleBagli ? null : _googleProfilBagla,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.lightGreenAccent,
-                        foregroundColor: Colors.black,
-                      ),
-                      child: Text(
-                        googleBagli ? t.connectedGoogle : t.signInGoogle,
-                        style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.bold),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: _profilAdiDuzenleDialog,
+                        icon: const Icon(Icons.edit_rounded,
+                            color: Colors.amberAccent, size: 16),
+                        label: Text(
+                          t.editProfileBtn,
+                          style: const TextStyle(
+                            color: Colors.amberAccent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -1482,7 +1729,7 @@ class _OyunEkraniState extends State<OyunEkrani>
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${googleBagli ? googleOyuncuAdi : (t.isTr ? "Oyuncu" : "Player")} • ${t.bestScore}: $rekor • ${t.rankLabel}: #$sira',
+                  '${profilBagli ? oyuncuAdi : (t.isTr ? "Oyuncu" : "Player")} • ${t.bestScore}: $rekor • ${t.rankLabel}: #$sira',
                   style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
                 const SizedBox(height: 12),
@@ -1580,6 +1827,7 @@ class _OyunEkraniState extends State<OyunEkrani>
         ? reklamCooldownBitisZamani!.difference(DateTime.now())
         : Duration.zero;
     final mesajGoster = cooldownMesajGosteriliyor && cooldownAktif;
+    final adHazir = _reklamYoneticisi.reklamHazir && !reklamGosteriliyor;
 
     return Container(
       color: Colors.black.withOpacity(0.85),
@@ -1630,7 +1878,7 @@ class _OyunEkraniState extends State<OyunEkrani>
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: _reklamIzleHakAl,
+                      onPressed: reklamGosteriliyor ? null : _reklamIzleHakAl,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.amberAccent,
                         foregroundColor: Colors.black,
@@ -1641,7 +1889,7 @@ class _OyunEkraniState extends State<OyunEkrani>
                       ),
                       icon: const Icon(Icons.ondemand_video_rounded),
                       label: Text(
-                        t.watchAdForLives(kalanAdHak),
+                        t.watchAdForLives(kalanAdHak, adHazir),
                         style: const TextStyle(
                             fontWeight: FontWeight.w900, fontSize: 13.5),
                       ),
@@ -1665,6 +1913,18 @@ class _OyunEkraniState extends State<OyunEkrani>
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
                         ),
+                      ),
+                    ),
+                  ],
+                  if (reklamHataMesaji != null && !mesajGoster) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      reklamHataMesaji!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.amberAccent,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ],
