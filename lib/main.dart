@@ -8,7 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await MobileAds.instance.initialize();
+  try {
+    await MobileAds.instance.initialize();
+  } catch (_) {}
   runApp(const CanopyBunchApp());
 }
 
@@ -30,21 +32,26 @@ class OdulluReklamYoneticisi {
     if (_yukleniyor || _rewardedAd != null) return;
     _yukleniyor = true;
 
-    RewardedAd.load(
-      adUnitId: AdMobYapilandirma.rewardedAdUnitId,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (RewardedAd ad) {
-          _yukleniyor = false;
-          _rewardedAd = ad;
-          onHazir?.call();
-        },
-        onAdFailedToLoad: (LoadAdError error) {
-          _yukleniyor = false;
-          _rewardedAd = null;
-        },
-      ),
-    );
+    try {
+      RewardedAd.load(
+        adUnitId: AdMobYapilandirma.rewardedAdUnitId,
+        request: const AdRequest(),
+        rewardedAdLoadCallback: RewardedAdLoadCallback(
+          onAdLoaded: (RewardedAd ad) {
+            _yukleniyor = false;
+            _rewardedAd = ad;
+            onHazir?.call();
+          },
+          onAdFailedToLoad: (LoadAdError error) {
+            _yukleniyor = false;
+            _rewardedAd = null;
+          },
+        ),
+      );
+    } catch (_) {
+      _yukleniyor = false;
+      _rewardedAd = null;
+    }
   }
 
   Future<bool> reklamGosterVeOdulAl() async {
@@ -76,11 +83,19 @@ class OdulluReklamYoneticisi {
       },
     );
 
-    await ad.show(
-      onUserEarnedReward: (AdWithoutView adView, RewardItem rewardItem) {
-        odulKazanildi = true;
-      },
-    );
+    try {
+      await ad.show(
+        onUserEarnedReward: (AdWithoutView adView, RewardItem rewardItem) {
+          odulKazanildi = true;
+        },
+      );
+    } catch (_) {
+      ad.dispose();
+      reklamYukle();
+      if (!completer.isCompleted) {
+        completer.complete(false);
+      }
+    }
 
     return completer.future;
   }
@@ -167,25 +182,27 @@ class OrmanSesMotoru {
 
   Future<void> hazirla(bool baslangicAcik) async {
     _sesAcik = baslangicAcik;
-    if (!_hazirlandi) {
-      _muzLoopWav = _ormanMuzikDongusuOlustur();
-      _maymunWav = _maymunSesiOlustur();
-      _yakalaWav = _yakalamaSesiOlustur();
-      _iskaWav = _iskaSesiOlustur();
-      _bonusWav = _bonusSesiOlustur();
+    try {
+      if (!_hazirlandi) {
+        _muzLoopWav = _ormanMuzikDongusuOlustur();
+        _maymunWav = _maymunSesiOlustur();
+        _yakalaWav = _yakalamaSesiOlustur();
+        _iskaWav = _iskaSesiOlustur();
+        _bonusWav = _bonusSesiOlustur();
 
-      await _muzikPlayer.setReleaseMode(ReleaseMode.loop);
-      await _muzikPlayer.setVolume(0.32);
-      await _efektPlayer.setReleaseMode(ReleaseMode.stop);
-      await _efektPlayer.setVolume(0.75);
-      _hazirlandi = true;
-    }
+        await _muzikPlayer.setReleaseMode(ReleaseMode.loop);
+        await _muzikPlayer.setVolume(0.32);
+        await _efektPlayer.setReleaseMode(ReleaseMode.stop);
+        await _efektPlayer.setVolume(0.75);
+        _hazirlandi = true;
+      }
 
-    if (_sesAcik) {
-      await muzigiBaslat();
-    } else {
-      await muzigiDurdur();
-    }
+      if (_sesAcik) {
+        await muzigiBaslat();
+      } else {
+        await muzigiDurdur();
+      }
+    } catch (_) {}
   }
 
   Future<void> sesDurumunuAyarla(bool acik) async {
@@ -726,11 +743,18 @@ class _OyunEkraniState extends State<OyunEkrani>
   }
 
   Future<void> _kayitliVerileriYukle() async {
-    final prefs = await SharedPreferences.getInstance();
-    final kayitliSes = prefs.getBool(sesAyariKey) ?? true;
-    final kayitliRekor = prefs.getInt(rekorKey) ?? 0;
-    final bagli = prefs.getBool(profilBagliKey) ?? false;
-    final ad = prefs.getString(profilAdKey) ?? 'CanopyPlayer';
+    bool kayitliSes = true;
+    int kayitliRekor = 0;
+    bool bagli = false;
+    String ad = 'CanopyPlayer';
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      kayitliSes = prefs.getBool(sesAyariKey) ?? true;
+      kayitliRekor = prefs.getInt(rekorKey) ?? 0;
+      bagli = prefs.getBool(profilBagliKey) ?? false;
+      ad = prefs.getString(profilAdKey) ?? 'CanopyPlayer';
+    } catch (_) {}
 
     if (!mounted) return;
     setState(() {
@@ -740,14 +764,18 @@ class _OyunEkraniState extends State<OyunEkrani>
       oyuncuAdi = ad;
     });
 
-    await _sesMotoru.hazirla(kayitliSes);
+    try {
+      await _sesMotoru.hazirla(kayitliSes);
+    } catch (_) {}
   }
 
   Future<void> _profilBagla() async {
-    final prefs = await SharedPreferences.getInstance();
     final yeniAd = profilBagli ? oyuncuAdi : 'Player_${100 + rekor % 900}';
-    await prefs.setBool(profilBagliKey, true);
-    await prefs.setString(profilAdKey, yeniAd);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(profilBagliKey, true);
+      await prefs.setString(profilAdKey, yeniAd);
+    } catch (_) {}
 
     if (!mounted) return;
     setState(() {
@@ -760,9 +788,11 @@ class _OyunEkraniState extends State<OyunEkrani>
     final temizAd = yeniAd.trim();
     if (temizAd.isEmpty) return;
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(profilBagliKey, true);
-    await prefs.setString(profilAdKey, temizAd);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(profilBagliKey, true);
+      await prefs.setString(profilAdKey, temizAd);
+    } catch (_) {}
 
     if (!mounted) return;
     setState(() {
@@ -837,14 +867,18 @@ class _OyunEkraniState extends State<OyunEkrani>
       sesAcik = yeniDurum;
     });
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(sesAyariKey, yeniDurum);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(sesAyariKey, yeniDurum);
+    } catch (_) {}
     await _sesMotoru.sesDurumunuAyarla(yeniDurum);
   }
 
   Future<void> _rekoruKaydet(int yeniRekor) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(rekorKey, yeniRekor);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(rekorKey, yeniRekor);
+    } catch (_) {}
   }
 
   void _kademeVeAgacKontrolEt() {
