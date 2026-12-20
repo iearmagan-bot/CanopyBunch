@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -32,47 +32,64 @@ jobs:
             flutter create --platforms=android --org com.canopybunch --project-name canopy_bunch .
           fi
 
-      - name: Configure AndroidManifest.xml cleanly
+      - name: Configure AndroidManifest.xml and ProGuard rules
         run: |
           python3 - << 'EOF'
+          import re
           from pathlib import Path
 
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
-          if not manifest_path.exists():
-              raise SystemExit(0)
+          if manifest_path.exists():
+              content = manifest_path.read_text(encoding="utf-8")
 
-          content = manifest_path.read_text(encoding="utf-8")
+              if 'xmlns:tools="http://schemas.android.com/tools"' not in content:
+                  content = content.replace(
+                      "<manifest",
+                      '<manifest xmlns:tools="http://schemas.android.com/tools"',
+                      1,
+                  )
 
-          if 'xmlns:tools="http://schemas.android.com/tools"' not in content:
-              content = content.replace(
-                  "<manifest",
-                  '<manifest xmlns:tools="http://schemas.android.com/tools"',
-                  1,
+              if "android.permission.INTERNET" not in content:
+                  content = content.replace(
+                      "<application",
+                      '    <uses-permission android:name="android.permission.INTERNET" />\n    <application',
+                      1,
+                  )
+
+              if 'android:label="' in content:
+                  content = re.sub(r'android:label="[^"]*"', 'android:label="CanopyBunch"', content, count=1)
+
+              admob_tag = (
+                  '        <meta-data\n'
+                  '            android:name="com.google.android.gms.ads.APPLICATION_ID"\n'
+                  '            android:value="ca-app-pub-3940256099942544~3347511713"\n'
+                  '            tools:replace="android:value" />\n'
               )
+              if "com.google.android.gms.ads.APPLICATION_ID" not in content:
+                  content = content.replace("</application>", admob_tag + "    </application>", 1)
 
-          if "android.permission.INTERNET" not in content:
-              content = content.replace(
-                  "<application",
-                  '    <uses-permission android:name="android.permission.INTERNET" />\n    <application',
-                  1,
-              )
+              manifest_path.write_text(content, encoding="utf-8")
 
-          if 'android:label="' in content:
-              import re
-              content = re.sub(r'android:label="[^"]*"', 'android:label="CanopyBunch"', content, count=1)
+          proguard_path = Path("android/app/proguard-rules.pro")
+          proguard_rules = """-keep class com.google.android.gms.ads.** { *; }
+-keep class androidx.work.impl.** { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { <init>(...); }
+-keepclassmembers class * extends androidx.room.RoomDatabase { <init>(...); }
+-dontwarn androidx.work.impl.**
+"""
+          proguard_path.write_text(proguard_rules, encoding="utf-8")
 
-          admob_tag = (
-              '        <meta-data\n'
-              '            android:name="com.google.android.gms.ads.APPLICATION_ID"\n'
-              '            android:value="ca-app-pub-3940256099942544~3347511713"\n'
-              '            tools:replace="android:value" />\n'
-          )
-          if "com.google.android.gms.ads.APPLICATION_ID" not in content:
-              content = content.replace("</application>", admob_tag + "    </application>", 1)
-
-          manifest_path.write_text(content, encoding="utf-8")
-          print("=== AndroidManifest.xml ===")
-          print(content)
+          for gradle_file in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
+              p = Path(gradle_file)
+              if p.exists():
+                  g = p.read_text(encoding="utf-8")
+                  if "proguard-rules.pro" not in g:
+                      if "proguardFiles(" in g:
+                          g = g.replace(
+                              'getDefaultProguardFile("proguard-android-optimize.txt")',
+                              'getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"',
+                          )
+                  p.write_text(g, encoding="utf-8")
           EOF
 
       - name: Install packages
@@ -88,7 +105,7 @@ jobs:
         run: flutter build appbundle --release
 
       - name: Upload APK and AAB artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: canopy-bunch-release-packages
           path: |
