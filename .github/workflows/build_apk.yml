@@ -11,10 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Set up Java 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
@@ -57,7 +57,12 @@ jobs:
                   )
 
               if 'android:label="' in content:
-                  content = re.sub(r'android:label="[^"]*"', 'android:label="CanopyBunch"', content, count=1)
+                  content = re.sub(
+                      r'android:label="[^"]*"',
+                      'android:label="CanopyBunch"',
+                      content,
+                      count=1,
+                  )
 
               admob_tag = (
                   '        <meta-data\n'
@@ -66,29 +71,33 @@ jobs:
                   '            tools:replace="android:value" />\n'
               )
               if "com.google.android.gms.ads.APPLICATION_ID" not in content:
-                  content = content.replace("</application>", admob_tag + "    </application>", 1)
+                  content = content.replace(
+                      "</application>",
+                      admob_tag + "    </application>",
+                      1,
+                  )
 
               manifest_path.write_text(content, encoding="utf-8")
 
           proguard_path = Path("android/app/proguard-rules.pro")
-          proguard_rules = """-keep class com.google.android.gms.ads.** { *; }
--keep class androidx.work.impl.** { *; }
--keep class androidx.work.impl.WorkDatabase_Impl { <init>(...); }
--keepclassmembers class * extends androidx.room.RoomDatabase { <init>(...); }
--dontwarn androidx.work.impl.**
-"""
-          proguard_path.write_text(proguard_rules, encoding="utf-8")
+          proguard_lines = [
+              "-keep class com.google.android.gms.ads.** { *; }",
+              "-keep class androidx.work.impl.** { *; }",
+              "-keep class androidx.work.impl.WorkDatabase_Impl { <init>(...); }",
+              "-keepclassmembers class * extends androidx.room.RoomDatabase { <init>(...); }",
+              "-dontwarn androidx.work.impl.**",
+          ]
+          proguard_path.write_text("\n".join(proguard_lines) + "\n", encoding="utf-8")
 
           for gradle_file in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
               p = Path(gradle_file)
               if p.exists():
                   g = p.read_text(encoding="utf-8")
-                  if "proguard-rules.pro" not in g:
-                      if "proguardFiles(" in g:
-                          g = g.replace(
-                              'getDefaultProguardFile("proguard-android-optimize.txt")',
-                              'getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"',
-                          )
+                  if "proguard-rules.pro" not in g and "proguardFiles(" in g:
+                      g = g.replace(
+                          'getDefaultProguardFile("proguard-android-optimize.txt")',
+                          'getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"',
+                      )
                   p.write_text(g, encoding="utf-8")
           EOF
 
@@ -105,7 +114,7 @@ jobs:
         run: flutter build appbundle --release
 
       - name: Upload APK and AAB artifacts
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v4
         with:
           name: canopy-bunch-release-packages
           path: |
