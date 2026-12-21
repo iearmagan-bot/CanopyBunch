@@ -19,7 +19,7 @@ enum NesneTuru { muz, coconut, ananas, para100, para200 }
 class AdMobYapilandirma {
   // Yayina alirken kendi AdMob Rewarded Ad Unit ID degerinle degistir.
   static const String rewardedAdUnitId =
-      'ca-app-pub-3940256099942544/5224354917';
+      'ca-app-pub-7472928682194302/6058369082';
 }
 
 class OdulluReklamYoneticisi {
