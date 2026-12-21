@@ -32,11 +32,20 @@ jobs:
             flutter create --platforms=android --org com.canopybunch --project-name canopy_bunch .
           fi
 
-      - name: Configure AndroidManifest.xml and ProGuard rules
+      - name: Configure AndroidManifest.xml, ProGuard rules, and Release Signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           python3 - << 'EOF'
+          import base64
+          import os
           import re
           from pathlib import Path
+
+          live_app_id = "ca-app-pub-7472928682194302~3643124580"
 
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           if manifest_path.exists():
@@ -67,10 +76,16 @@ jobs:
               admob_tag = (
                   '        <meta-data\n'
                   '            android:name="com.google.android.gms.ads.APPLICATION_ID"\n'
-                  '            android:value="ca-app-pub-3940256099942544~3347511713"\n'
+                  f'            android:value="{live_app_id}"\n'
                   '            tools:replace="android:value" />\n'
               )
-              if "com.google.android.gms.ads.APPLICATION_ID" not in content:
+              if "com.google.android.gms.ads.APPLICATION_ID" in content:
+                  content = re.sub(
+                      r'<meta-data[^>]*android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"[^>]*/>',
+                      admob_tag.strip(),
+                      content,
+                  )
+              else:
                   content = content.replace(
                       "</application>",
                       admob_tag + "    </application>",
@@ -89,16 +104,71 @@ jobs:
           ]
           proguard_path.write_text("\n".join(proguard_lines) + "\n", encoding="utf-8")
 
-          for gradle_file in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
-              p = Path(gradle_file)
-              if p.exists():
-                  g = p.read_text(encoding="utf-8")
-                  if "proguard-rules.pro" not in g and "proguardFiles(" in g:
-                      g = g.replace(
-                          'getDefaultProguardFile("proguard-android-optimize.txt")',
-                          'getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"',
+          keystore_b64 = os.environ.get("ANDROID_KEYSTORE_BASE64", "").strip()
+          key_alias = os.environ.get("ANDROID_KEY_ALIAS", "").strip()
+          store_pass = os.environ.get("ANDROID_KEYSTORE_PASSWORD", "").strip()
+          key_pass = os.environ.get("ANDROID_KEY_PASSWORD", "").strip()
+
+          if keystore_b64 and key_alias and store_pass and key_pass:
+              keystore_path = Path("android/app/upload-keystore.jks")
+              keystore_path.write_bytes(base64.b64decode(keystore_b64))
+
+              key_props = Path("android/key.properties")
+              key_props.write_text(
+                  "\n".join([
+                      f"storePassword={store_pass}",
+                      f"keyPassword={key_pass}",
+                      f"keyAlias={key_alias}",
+                      "storeFile=upload-keystore.jks",
+                  ]) + "\n",
+                  encoding="utf-8",
+              )
+
+              gradle_kts = Path("android/app/build.gradle.kts")
+              if gradle_kts.exists():
+                  g = gradle_kts.read_text(encoding="utf-8")
+                  if "key.properties" not in g:
+                      header = (
+                          "import java.util.Properties\n"
+                          "import java.io.FileInputStream\n\n"
+                          'val keystorePropertiesFile = rootProject.file("key.properties")\n'
+                          "val keystoreProperties = Properties()\n"
+                          "if (keystorePropertiesFile.exists()) {\n"
+                          "    keystoreProperties.load(FileInputStream(keystorePropertiesFile))\n"
+                          "}\n"
                       )
-                  p.write_text(g, encoding="utf-8")
+                      g = header + "\n" + g
+
+                      signing_block = (
+                          '        create("release") {\n'
+                          '            keyAlias = keystoreProperties.getProperty("keyAlias")\n'
+                          '            keyPassword = keystoreProperties.getProperty("keyPassword")\n'
+                          '            storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }\n'
+                          '            storePassword = keystoreProperties.getProperty("storePassword")\n'
+                          "        }\n"
+                      )
+                      if "signingConfigs {" in g and 'create("release")' not in g:
+                          g = g.replace(
+                              "signingConfigs {",
+                              "signingConfigs {\n" + signing_block,
+                              1,
+                          )
+
+                      g = re.sub(
+                          r'(buildTypes\s*\{\s*[\s\S]*?getByName\("release"\)\s*\{[\s\S]*?)signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
+                          r'\1signingConfig = signingConfigs.getByName("release")',
+                          g,
+                          count=1,
+                      )
+                      if "buildTypes {" in g and 'signingConfig = signingConfigs.getByName("release")' not in g:
+                          g = g.replace(
+                              'getByName("release") {',
+                              'getByName("release") {\n            signingConfig = signingConfigs.getByName("release")',
+                              1,
+                          )
+                      gradle_kts.write_text(g, encoding="utf-8")
+          else:
+              raise SystemExit("Missing Android signing secrets; release AAB would fall back to debug signing.")
           EOF
 
       - name: Install packages
