@@ -104,71 +104,118 @@ jobs:
           ]
           proguard_path.write_text("\n".join(proguard_lines) + "\n", encoding="utf-8")
 
-          keystore_b64 = os.environ.get("ANDROID_KEYSTORE_BASE64", "").strip()
+          keystore_b64_raw = os.environ.get("ANDROID_KEYSTORE_BASE64", "")
+          keystore_b64 = re.sub(r"\s+", "", keystore_b64_raw)
           key_alias = os.environ.get("ANDROID_KEY_ALIAS", "").strip()
           store_pass = os.environ.get("ANDROID_KEYSTORE_PASSWORD", "").strip()
           key_pass = os.environ.get("ANDROID_KEY_PASSWORD", "").strip()
 
-          if keystore_b64 and key_alias and store_pass and key_pass:
-              keystore_path = Path("android/app/upload-keystore.jks")
-              keystore_path.write_bytes(base64.b64decode(keystore_b64))
+          if not (keystore_b64 and key_alias and store_pass and key_pass):
+              raise SystemExit("Missing Android signing secrets; release AAB would fall back to debug signing.")
 
-              key_props = Path("android/key.properties")
-              key_props.write_text(
-                  "\n".join([
-                      f"storePassword={store_pass}",
-                      f"keyPassword={key_pass}",
-                      f"keyAlias={key_alias}",
-                      "storeFile=upload-keystore.jks",
-                  ]) + "\n",
-                  encoding="utf-8",
+          pad = (-len(keystore_b64)) % 4
+          if pad:
+              keystore_b64 += "=" * pad
+
+          keystore_bytes = base64.b64decode(keystore_b64)
+          if len(keystore_bytes) < 100:
+              raise SystemExit("Decoded keystore looks invalid/empty; check ANDROID_KEYSTORE_BASE64.")
+
+          keystore_path = Path("android/app/upload-keystore.jks")
+          keystore_path.write_bytes(keystore_bytes)
+
+          key_props = Path("android/key.properties")
+          key_props.write_text(
+              "\n".join([
+                  f"storePassword={store_pass}",
+                  f"keyPassword={key_pass}",
+                  f"keyAlias={key_alias}",
+                  "storeFile=upload-keystore.jks",
+              ]) + "\n",
+              encoding="utf-8",
+          )
+
+          gradle_kts = Path("android/app/build.gradle.kts")
+          gradle_groovy = Path("android/app/build.gradle")
+
+          if gradle_kts.exists():
+              g = gradle_kts.read_text(encoding="utf-8")
+              if "key.properties" not in g:
+                  header = (
+                      "import java.util.Properties\n"
+                      "import java.io.FileInputStream\n\n"
+                      'val keystorePropertiesFile = rootProject.file("key.properties")\n'
+                      "val keystoreProperties = Properties()\n"
+                      "if (keystorePropertiesFile.exists()) {\n"
+                      "    keystoreProperties.load(FileInputStream(keystorePropertiesFile))\n"
+                      "}\n"
+                  )
+                  g = header + "\n" + g
+
+              signing_block = (
+                  '        create("release") {\n'
+                  '            keyAlias = keystoreProperties.getProperty("keyAlias")\n'
+                  '            keyPassword = keystoreProperties.getProperty("keyPassword")\n'
+                  '            storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }\n'
+                  '            storePassword = keystoreProperties.getProperty("storePassword")\n'
+                  "        }\n"
               )
+              if "signingConfigs {" in g and 'create("release")' not in g:
+                  g = g.replace("signingConfigs {", "signingConfigs {\n" + signing_block, 1)
 
-              gradle_kts = Path("android/app/build.gradle.kts")
-              if gradle_kts.exists():
-                  g = gradle_kts.read_text(encoding="utf-8")
-                  if "key.properties" not in g:
-                      header = (
-                          "import java.util.Properties\n"
-                          "import java.io.FileInputStream\n\n"
-                          'val keystorePropertiesFile = rootProject.file("key.properties")\n'
-                          "val keystoreProperties = Properties()\n"
-                          "if (keystorePropertiesFile.exists()) {\n"
-                          "    keystoreProperties.load(FileInputStream(keystorePropertiesFile))\n"
-                          "}\n"
-                      )
-                      g = header + "\n" + g
+              if 'signingConfigs.getByName("debug")' in g and "buildTypes" in g:
+                  g = re.sub(
+                      r'(buildTypes\s*\{[\s\S]*?getByName\("release"\)\s*\{[\s\S]*?)signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
+                      r'\1signingConfig = signingConfigs.getByName("release")',
+                      g,
+                      count=1,
+                  )
+              if 'getByName("release") {' in g and 'signingConfig = signingConfigs.getByName("release")' not in g:
+                  g = g.replace(
+                      'getByName("release") {',
+                      'getByName("release") {\n            signingConfig = signingConfigs.getByName("release")',
+                      1,
+                  )
+              gradle_kts.write_text(g, encoding="utf-8")
 
-                      signing_block = (
-                          '        create("release") {\n'
-                          '            keyAlias = keystoreProperties.getProperty("keyAlias")\n'
-                          '            keyPassword = keystoreProperties.getProperty("keyPassword")\n'
-                          '            storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }\n'
-                          '            storePassword = keystoreProperties.getProperty("storePassword")\n'
-                          "        }\n"
-                      )
-                      if "signingConfigs {" in g and 'create("release")' not in g:
-                          g = g.replace(
-                              "signingConfigs {",
-                              "signingConfigs {\n" + signing_block,
-                              1,
-                          )
+          elif gradle_groovy.exists():
+              g = gradle_groovy.read_text(encoding="utf-8")
+              if "key.properties" not in g:
+                  header = (
+                      "def keystoreProperties = new Properties()\n"
+                      "def keystorePropertiesFile = rootProject.file('key.properties')\n"
+                      "if (keystorePropertiesFile.exists()) {\n"
+                      "    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))\n"
+                      "}\n\n"
+                  )
+                  g = header + g
 
+              signing_block = (
+                  "        release {\n"
+                  "            keyAlias keystoreProperties['keyAlias']\n"
+                  "            keyPassword keystoreProperties['keyPassword']\n"
+                  "            storeFile file(keystoreProperties['storeFile'])\n"
+                  "            storePassword keystoreProperties['storePassword']\n"
+                  "        }\n"
+              )
+              if "signingConfigs {" in g and "release {" not in g:
+                  g = g.replace("signingConfigs {", "signingConfigs {\n" + signing_block, 1)
+
+              if "buildTypes {" in g:
+                  g = re.sub(
+                      r'(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug',
+                      r'\1signingConfig signingConfigs.release',
+                      g,
+                      count=1,
+                  )
+                  if "signingConfig signingConfigs.release" not in g:
                       g = re.sub(
-                          r'(buildTypes\s*\{\s*[\s\S]*?getByName\("release"\)\s*\{[\s\S]*?)signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
-                          r'\1signingConfig = signingConfigs.getByName("release")',
+                          r'(buildTypes\s*\{[\s\S]*?release\s*\{)',
+                          r'\1\n            signingConfig signingConfigs.release',
                           g,
                           count=1,
                       )
-                      if "buildTypes {" in g and 'signingConfig = signingConfigs.getByName("release")' not in g:
-                          g = g.replace(
-                              'getByName("release") {',
-                              'getByName("release") {\n            signingConfig = signingConfigs.getByName("release")',
-                              1,
-                          )
-                      gradle_kts.write_text(g, encoding="utf-8")
-          else:
-              raise SystemExit("Missing Android signing secrets; release AAB would fall back to debug signing.")
+              gradle_groovy.write_text(g, encoding="utf-8")
           EOF
 
       - name: Install packages
