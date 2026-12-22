@@ -39,10 +39,10 @@ jobs:
       - name: Create Android files if not present
         run: |
           if [ ! -d "android/app" ]; then
-            flutter create --platforms=android --org com.canopybunch --project-name canopy_bunch .
+            flutter create --platforms=android --org com.CanopyBunch --project-name myapp .
           fi
 
-      - name: Configure AndroidManifest.xml, ProGuard rules, and Release Signing
+      - name: Configure AndroidManifest.xml, ProGuard rules, Package Name, and Release Signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -56,6 +56,7 @@ jobs:
           from pathlib import Path
 
           live_app_id = "ca-app-pub-7472928682194302~3643124580"
+          target_package = "com.CanopyBunch.myapp"
 
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           if manifest_path.exists():
@@ -116,8 +117,13 @@ jobs:
           )
 
           gradle_kts = Path("android/app/build.gradle.kts")
+          gradle_groovy = Path("android/app/build.gradle")
+
           if gradle_kts.exists():
               g = gradle_kts.read_text(encoding="utf-8")
+
+              g = re.sub(r'namespace\s*=\s*"[^"]*"', f'namespace = "{target_package}"', g)
+              g = re.sub(r'applicationId\s*=\s*"[^"]*"', f'applicationId = "{target_package}"', g)
 
               if "keystoreProperties" not in g:
                   props_loader = (
@@ -153,6 +159,12 @@ jobs:
                   count=1,
               )
               gradle_kts.write_text(g, encoding="utf-8")
+
+          elif gradle_groovy.exists():
+              g = gradle_groovy.read_text(encoding="utf-8")
+              g = re.sub(r"namespace\s+['\"][^'\"]*['\"]", f"namespace '{target_package}'", g)
+              g = re.sub(r"applicationId\s+['\"][^'\"]*['\"]", f"applicationId '{target_package}'", g)
+              gradle_groovy.write_text(g, encoding="utf-8")
           EOF
 
       - name: Install packages
