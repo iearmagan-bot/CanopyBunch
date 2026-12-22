@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy - CanopyBunch</title>
+</head>
+<body style="font-family: sans-serif; max-width: 720px; margin: 40px auto; line-height: 1.6; padding: 0 16px;">
+  <h1>Privacy Policy for CanopyBunch</h1>
+  <p><strong>Effective date:</strong> December 22, 2026</p>
+  <p>CanopyBunch is a free-to-play mobile game supported by advertising. We do not require account creation or directly collect personal information.</p>
+
+  <h2>Third-Party Services</h2>
+  <p>CanopyBunch uses <strong>Google AdMob</strong> to display advertisements. AdMob may collect and process device identifiers, IP address, approximate location, app interaction data, and diagnostic information to serve and measure ads and prevent fraud.</p>
+  <p>For more details, see <a href="https://policies.google.com/privacy" target="_blank">Google's Privacy Policy</a>.</p>
+
+  <h2>Data Security & Children</h2>
+  <p>Data transmitted by third-party SDKs is encrypted in transit. CanopyBunch is not directed to children under 13.</p>
+
+  <h2>Contact</h2>
+  <p>If you have any questions about this Privacy Policy, contact us at: <strong>[your-support-email]</strong></p>
+</body>
+</html>
