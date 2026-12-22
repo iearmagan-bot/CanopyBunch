@@ -50,82 +50,52 @@ jobs:
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           if manifest_path.exists():
               content = manifest_path.read_text(encoding="utf-8")
-
               if 'xmlns:tools="http://schemas.android.com/tools"' not in content:
-                  content = content.replace(
-                      "<manifest",
-                      '<manifest xmlns:tools="http://schemas.android.com/tools"',
-                      1,
-                  )
-
+                  content = content.replace("<manifest", '<manifest xmlns:tools="http://schemas.android.com/tools"', 1)
               if "android.permission.INTERNET" not in content:
-                  content = content.replace(
-                      "<application",
-                      '    <uses-permission android:name="android.permission.INTERNET" />\n    <application',
-                      1,
-                  )
-
+                  content = content.replace("<application", '    <uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
               if 'android:label="' in content:
-                  content = re.sub(
-                      r'android:label="[^"]*"',
-                      'android:label="CanopyBunch"',
-                      content,
-                      count=1,
-                  )
-
+                  content = re.sub(r'android:label="[^"]*"', 'android:label="CanopyBunch"', content, count=1)
               admob_tag = (
                   '        <meta-data\n'
                   '            android:name="com.google.android.gms.ads.APPLICATION_ID"\n'
                   f'            android:value="{live_app_id}"\n'
-                  '            tools:replace="android:value" />\n'
+                  '            tools:replace="android:value" />'
               )
               if "com.google.android.gms.ads.APPLICATION_ID" in content:
-                  content = re.sub(
-                      r'<meta-data[^>]*android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"[^>]*/>',
-                      admob_tag.strip(),
-                      content,
-                  )
+                  content = re.sub(r'<meta-data[^>]*android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"[^>]*/>', admob_tag, content)
               else:
-                  content = content.replace(
-                      "</application>",
-                      admob_tag + "    </application>",
-                      1,
-                  )
-
+                  content = content.replace("</application>", admob_tag + "\n    </application>", 1)
               manifest_path.write_text(content, encoding="utf-8")
 
           proguard_path = Path("android/app/proguard-rules.pro")
-          proguard_lines = [
-              "-keep class com.google.android.gms.ads.** { *; }",
-              "-keep class androidx.work.impl.** { *; }",
-              "-keep class androidx.work.impl.WorkDatabase_Impl { <init>(...); }",
-              "-keepclassmembers class * extends androidx.room.RoomDatabase { <init>(...); }",
-              "-dontwarn androidx.work.impl.**",
-          ]
-          proguard_path.write_text("\n".join(proguard_lines) + "\n", encoding="utf-8")
+          proguard_path.write_text(
+              "\n".join([
+                  "-keep class com.google.android.gms.ads.** { *; }",
+                  "-keep class androidx.work.impl.** { *; }",
+                  "-keep class androidx.work.impl.WorkDatabase_Impl { <init>(...); }",
+                  "-keepclassmembers class * extends androidx.room.RoomDatabase { <init>(...); }",
+                  "-dontwarn androidx.work.impl.**",
+              ]) + "\n",
+              encoding="utf-8",
+          )
 
-          keystore_b64_raw = os.environ.get("ANDROID_KEYSTORE_BASE64", "")
-          keystore_b64 = re.sub(r"\s+", "", keystore_b64_raw)
+          keystore_b64 = re.sub(r"\s+", "", os.environ.get("ANDROID_KEYSTORE_BASE64", ""))
           key_alias = os.environ.get("ANDROID_KEY_ALIAS", "").strip()
           store_pass = os.environ.get("ANDROID_KEYSTORE_PASSWORD", "").strip()
           key_pass = os.environ.get("ANDROID_KEY_PASSWORD", "").strip()
 
           if not (keystore_b64 and key_alias and store_pass and key_pass):
-              raise SystemExit("Missing Android signing secrets; release AAB would fall back to debug signing.")
+              raise SystemExit("Missing Android signing secrets.")
 
           pad = (-len(keystore_b64)) % 4
           if pad:
               keystore_b64 += "=" * pad
 
           keystore_bytes = base64.b64decode(keystore_b64)
-          if len(keystore_bytes) < 100:
-              raise SystemExit("Decoded keystore looks invalid/empty; check ANDROID_KEYSTORE_BASE64.")
+          Path("android/app/upload-keystore.jks").write_bytes(keystore_bytes)
 
-          keystore_path = Path("android/app/upload-keystore.jks")
-          keystore_path.write_bytes(keystore_bytes)
-
-          key_props = Path("android/key.properties")
-          key_props.write_text(
+          Path("android/key.properties").write_text(
               "\n".join([
                   f"storePassword={store_pass}",
                   f"keyPassword={key_pass}",
@@ -136,94 +106,43 @@ jobs:
           )
 
           gradle_kts = Path("android/app/build.gradle.kts")
-          gradle_groovy = Path("android/app/build.gradle")
-
           if gradle_kts.exists():
               g = gradle_kts.read_text(encoding="utf-8")
-              if "key.properties" not in g:
-                  header = (
+
+              if "keystoreProperties" not in g:
+                  props_loader = (
                       "import java.util.Properties\n"
                       "import java.io.FileInputStream\n\n"
-                      'val keystorePropertiesFile = rootProject.file("key.properties")\n'
-                      "val keystoreProperties = Properties()\n"
-                      "if (keystorePropertiesFile.exists()) {\n"
-                      "    keystoreProperties.load(FileInputStream(keystorePropertiesFile))\n"
-                      "}\n"
+                      "val keystoreProperties = Properties().apply {\n"
+                      '    val f = rootProject.file("key.properties")\n'
+                      "    if (f.exists()) load(FileInputStream(f))\n"
+                      "}\n\n"
                   )
-                  g = header + "\n" + g
+                  g = props_loader + g
 
-              signing_block = (
+              release_signing_kts = (
+                  "    signingConfigs {\n"
                   '        create("release") {\n'
-                  '            val storeFilePath = keystoreProperties.getProperty("storeFile")\n'
-                  '            if (storeFilePath != null) {\n'
-                  '                storeFile = file(storeFilePath)\n'
-                  '            }\n'
-                  '            storePassword = keystoreProperties.getProperty("storePassword")\n'
                   '            keyAlias = keystoreProperties.getProperty("keyAlias")\n'
                   '            keyPassword = keystoreProperties.getProperty("keyPassword")\n'
-                  '        }\n'
+                  '            storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }\n'
+                  '            storePassword = keystoreProperties.getProperty("storePassword")\n'
+                  "        }\n"
+                  "    }\n"
               )
-              if "signingConfigs {" in g and 'create("release")' not in g:
-                  g = g.replace("signingConfigs {", "signingConfigs {\n" + signing_block, 1)
+
+              if "signingConfigs {" in g:
+                  g = re.sub(r"signingConfigs\s*\{[\s\S]*?\n    \}", release_signing_kts.strip(), g, count=1)
+              else:
+                  g = re.sub(r"(android\s*\{)", r"\1\n" + release_signing_kts, g, count=1)
 
               g = re.sub(
-                  r'(release\s*\{[\s\S]*?)signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
+                  r"(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig\s*=\s*signingConfigs\.[^\s\n]+",
                   r'\1signingConfig = signingConfigs.getByName("release")',
                   g,
                   count=1,
               )
-              g = re.sub(
-                  r'(release\s*\{[\s\S]*?)signingConfig\s*=\s*signingConfigs\.debug',
-                  r'\1signingConfig = signingConfigs.release',
-                  g,
-                  count=1,
-              )
-              if 'signingConfigs.getByName("release")' not in g and "signingConfigs.release" not in g:
-                  g = re.sub(
-                      r'(release\s*\{)',
-                      r'\1\n            signingConfig = signingConfigs.getByName("release")',
-                      g,
-                      count=1,
-                  )
               gradle_kts.write_text(g, encoding="utf-8")
-
-          elif gradle_groovy.exists():
-              g = gradle_groovy.read_text(encoding="utf-8")
-              if "key.properties" not in g:
-                  header = (
-                      "def keystoreProperties = new Properties()\n"
-                      "def keystorePropertiesFile = rootProject.file('key.properties')\n"
-                      "if (keystorePropertiesFile.exists()) {\n"
-                      "    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))\n"
-                      "}\n\n"
-                  )
-                  g = header + g
-
-              signing_block = (
-                  "        release {\n"
-                  "            keyAlias keystoreProperties['keyAlias']\n"
-                  "            keyPassword keystoreProperties['keyPassword']\n"
-                  "            storeFile file(keystoreProperties['storeFile'])\n"
-                  "            storePassword keystoreProperties['storePassword']\n"
-                  "        }\n"
-              )
-              if "signingConfigs {" in g and "release {" not in g:
-                  g = g.replace("signingConfigs {", "signingConfigs {\n" + signing_block, 1)
-
-              g = re.sub(
-                  r'(release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug',
-                  r'\1signingConfig signingConfigs.release',
-                  g,
-                  count=1,
-              )
-              if "signingConfig signingConfigs.release" not in g:
-                  g = re.sub(
-                      r'(release\s*\{)',
-                      r'\1\n            signingConfig signingConfigs.release',
-                      g,
-                      count=1,
-                  )
-              gradle_groovy.write_text(g, encoding="utf-8")
           EOF
 
       - name: Install packages
@@ -237,15 +156,6 @@ jobs:
 
       - name: Build release AAB for Play Store
         run: flutter build appbundle --release
-
-      - name: Debug signing & verify AAB
-        run: |
-          echo "--- build.gradle.kts signing ---"
-          grep -n -C 5 "signingConfig" android/app/build.gradle.kts android/app/build.gradle 2>/dev/null || true
-          echo "--- keystore check ---"
-          ls -la android/key.properties android/app/upload-keystore.jks
-          echo "--- AAB cert check ---"
-          jarsigner -verify -verbose -certs build/app/outputs/bundle/release/app-release.aab | grep -E "CN=|jar verified" | head -n 10 || true
 
       - name: Upload APK and AAB artifacts
         uses: actions/upload-artifact@v4
