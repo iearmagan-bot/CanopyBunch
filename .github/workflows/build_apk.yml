@@ -154,27 +154,36 @@ jobs:
 
               signing_block = (
                   '        create("release") {\n'
+                  '            val storeFilePath = keystoreProperties.getProperty("storeFile")\n'
+                  '            if (storeFilePath != null) {\n'
+                  '                storeFile = file(storeFilePath)\n'
+                  '            }\n'
+                  '            storePassword = keystoreProperties.getProperty("storePassword")\n'
                   '            keyAlias = keystoreProperties.getProperty("keyAlias")\n'
                   '            keyPassword = keystoreProperties.getProperty("keyPassword")\n'
-                  '            storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }\n'
-                  '            storePassword = keystoreProperties.getProperty("storePassword")\n'
-                  "        }\n"
+                  '        }\n'
               )
               if "signingConfigs {" in g and 'create("release")' not in g:
                   g = g.replace("signingConfigs {", "signingConfigs {\n" + signing_block, 1)
 
-              if 'signingConfigs.getByName("debug")' in g and "buildTypes" in g:
+              g = re.sub(
+                  r'(release\s*\{[\s\S]*?)signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
+                  r'\1signingConfig = signingConfigs.getByName("release")',
+                  g,
+                  count=1,
+              )
+              g = re.sub(
+                  r'(release\s*\{[\s\S]*?)signingConfig\s*=\s*signingConfigs\.debug',
+                  r'\1signingConfig = signingConfigs.release',
+                  g,
+                  count=1,
+              )
+              if 'signingConfigs.getByName("release")' not in g and "signingConfigs.release" not in g:
                   g = re.sub(
-                      r'(buildTypes\s*\{[\s\S]*?getByName\("release"\)\s*\{[\s\S]*?)signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
-                      r'\1signingConfig = signingConfigs.getByName("release")',
+                      r'(release\s*\{)',
+                      r'\1\n            signingConfig = signingConfigs.getByName("release")',
                       g,
                       count=1,
-                  )
-              if 'getByName("release") {' in g and 'signingConfig = signingConfigs.getByName("release")' not in g:
-                  g = g.replace(
-                      'getByName("release") {',
-                      'getByName("release") {\n            signingConfig = signingConfigs.getByName("release")',
-                      1,
                   )
               gradle_kts.write_text(g, encoding="utf-8")
 
@@ -201,20 +210,19 @@ jobs:
               if "signingConfigs {" in g and "release {" not in g:
                   g = g.replace("signingConfigs {", "signingConfigs {\n" + signing_block, 1)
 
-              if "buildTypes {" in g:
+              g = re.sub(
+                  r'(release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug',
+                  r'\1signingConfig signingConfigs.release',
+                  g,
+                  count=1,
+              )
+              if "signingConfig signingConfigs.release" not in g:
                   g = re.sub(
-                      r'(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug',
-                      r'\1signingConfig signingConfigs.release',
+                      r'(release\s*\{)',
+                      r'\1\n            signingConfig signingConfigs.release',
                       g,
                       count=1,
                   )
-                  if "signingConfig signingConfigs.release" not in g:
-                      g = re.sub(
-                          r'(buildTypes\s*\{[\s\S]*?release\s*\{)',
-                          r'\1\n            signingConfig signingConfigs.release',
-                          g,
-                          count=1,
-                      )
               gradle_groovy.write_text(g, encoding="utf-8")
           EOF
 
@@ -229,7 +237,7 @@ jobs:
 
       - name: Build release AAB for Play Store
         run: flutter build appbundle --release
-        
+
       - name: Debug signing & verify AAB
         run: |
           echo "--- build.gradle.kts signing ---"
@@ -238,7 +246,7 @@ jobs:
           ls -la android/key.properties android/app/upload-keystore.jks
           echo "--- AAB cert check ---"
           jarsigner -verify -verbose -certs build/app/outputs/bundle/release/app-release.aab | grep -E "CN=|jar verified" | head -n 10 || true
-     
+
       - name: Upload APK and AAB artifacts
         uses: actions/upload-artifact@v4
         with:
