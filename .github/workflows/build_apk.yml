@@ -229,7 +229,16 @@ jobs:
 
       - name: Build release AAB for Play Store
         run: flutter build appbundle --release
-
+        
+      - name: Debug signing & verify AAB
+        run: |
+          echo "--- build.gradle.kts signing ---"
+          grep -n -C 5 "signingConfig" android/app/build.gradle.kts android/app/build.gradle 2>/dev/null || true
+          echo "--- keystore check ---"
+          ls -la android/key.properties android/app/upload-keystore.jks
+          echo "--- AAB cert check ---"
+          jarsigner -verify -verbose -certs build/app/outputs/bundle/release/app-release.aab | grep -E "CN=|jar verified" | head -n 10 || true
+     
       - name: Upload APK and AAB artifacts
         uses: actions/upload-artifact@v4
         with:
